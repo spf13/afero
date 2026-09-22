@@ -99,27 +99,19 @@ func (iofs IOFS) ReadDir(name string) ([]fs.DirEntry, error) {
 
 	defer f.Close()
 
-	if rdf, ok := f.(fs.ReadDirFile); ok {
-		items, err := rdf.ReadDir(-1)
-		if err != nil {
-			return nil, iofs.wrapError(op, name, err)
-		}
-		sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
-		return items, nil
+	rdf, ok := f.(fs.ReadDirFile)
+	if !ok {
+		rdf = readDirFile{f}
 	}
-
-	items, err := f.Readdir(-1)
+	items, err := rdf.ReadDir(-1)
 	if err != nil {
-		return nil, iofs.wrapError(op, name, err)
+		err = iofs.wrapError(op, name, err)
+		if len(items) == 0 {
+			return nil, err
+		}
 	}
-	sort.Sort(byName(items))
-
-	ret := make([]fs.DirEntry, len(items))
-	for i := range items {
-		ret[i] = common.FileInfoDirEntry{FileInfo: items[i]}
-	}
-
-	return ret, nil
+	sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
+	return items, err
 }
 
 func (iofs IOFS) ReadFile(name string) ([]byte, error) {
