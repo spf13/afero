@@ -178,16 +178,14 @@ func (u *CopyOnWriteFs) Rename(oldname, newname string) error {
 // will be removed.
 func (u *CopyOnWriteFs) Remove(name string) error {
 	err := u.layer.Remove(name)
-	switch err {
-	case syscall.ENOENT:
+	if u.isNotExist(err) {
 		_, err = u.base.Stat(name)
 		if err == nil {
 			return syscall.EPERM
 		}
 		return syscall.ENOENT
-	default:
-		return err
 	}
+	return err
 }
 
 func (u *CopyOnWriteFs) RemoveAll(name string) error {
