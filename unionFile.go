@@ -100,7 +100,9 @@ func (f *UnionFile) Write(s []byte) (n int, err error) {
 		n, err = f.Layer.Write(s)
 		if err == nil &&
 			f.Base != nil { // hmm, do we have fixed size files where a write may hit the EOF mark?
-			_, err = f.Base.Write(s)
+			// Mirror only the bytes the layer actually accepted. Writing the
+			// full slice here leaves the two layers inconsistent on a short write.
+			_, err = f.Base.Write(s[:n])
 		}
 		return n, err
 	}
@@ -114,7 +116,9 @@ func (f *UnionFile) WriteAt(s []byte, o int64) (n int, err error) {
 	if f.Layer != nil {
 		n, err = f.Layer.WriteAt(s, o)
 		if err == nil && f.Base != nil {
-			_, err = f.Base.WriteAt(s, o)
+			// Mirror only the bytes the layer actually accepted, consistent
+			// with Write: writing the full slice diverges on a short write.
+			_, err = f.Base.WriteAt(s[:n], o)
 		}
 		return n, err
 	}
@@ -264,7 +268,9 @@ func (f *UnionFile) WriteString(s string) (n int, err error) {
 	if f.Layer != nil {
 		n, err = f.Layer.WriteString(s)
 		if err == nil && f.Base != nil {
-			_, err = f.Base.WriteString(s)
+			// Mirror only the bytes the layer actually accepted, consistent
+			// with Write: writing the full string diverges on a short write.
+			_, err = f.Base.WriteString(s[:n])
 		}
 		return n, err
 	}
