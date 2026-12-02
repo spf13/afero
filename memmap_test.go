@@ -1172,3 +1172,25 @@ func TestEmptyWritePastEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestMemMapFsFileNameKeepsRelativeName(t *testing.T) {
+	fs := NewMemMapFs()
+	f, err := fs.Create("foo/bar.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if f.Name() != filepath.Join("foo", "bar.txt") {
+		t.Fatalf("got %q", f.Name())
+	}
+	for _, name := range []string{"foo/bar.txt", "/foo/bar.txt"} {
+		f, err := fs.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if f.Name() != filepath.Clean(name) {
+			t.Fatalf("got %q, want %q", f.Name(), filepath.Clean(name))
+		}
+	}
+}
