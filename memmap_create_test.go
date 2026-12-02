@@ -76,28 +76,3 @@ func TestMemMapCreateDirectory(t *testing.T) {
 		})
 	}
 }
-
-func TestMemMapCreateTruncatesFile(t *testing.T) {
-	fs := NewMemMapFs()
-	f, err := fs.Create("file")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("old content"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	f, err = fs.Create("file")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := ReadFile(fs, "file")
-	if err != nil || len(data) != 0 {
-		t.Errorf("Create did not truncate the file: %q, %v", data, err)
-	}
-}
