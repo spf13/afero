@@ -57,6 +57,15 @@ func (m *MemMapFs) Create(name string) (File, error) {
 	openName := fileName(name)
 	name = normalizePath(name)
 	m.mu.Lock()
+	if existing, ok := m.getData()[name]; ok && !mem.GetFileInfo(existing).IsDir() {
+		fh := mem.NewFileHandle(existing)
+		if err := fh.Truncate(0); err != nil {
+			m.mu.Unlock()
+			return nil, err
+		}
+		m.mu.Unlock()
+		return fh, nil
+	}
 	file := mem.CreateFile(name)
 	mem.SetMode(file, 0o666)
 	m.getData()[name] = file
