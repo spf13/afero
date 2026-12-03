@@ -1,7 +1,9 @@
 package afero
 
 import (
+	"errors"
 	"os"
+	"syscall"
 	"path/filepath"
 	"testing"
 )
@@ -58,5 +60,18 @@ func TestCopyOnWriteFileInMemMapBase(t *testing.T) {
 	_, err := ufs.Stat("base.txt")
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCopyOnWriteRemoveBaseOnlyReturnsEPERM(t *testing.T) {
+	base, layer := NewMemMapFs(), NewMemMapFs()
+	if err := WriteFile(base, "base-only.txt", []byte("data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	fs := NewCopyOnWriteFs(base, layer)
+
+	err := fs.Remove("base-only.txt")
+	if !errors.Is(err, syscall.EPERM) {
+		t.Fatalf("Remove on a base-only file returned %v, want EPERM", err)
 	}
 }
