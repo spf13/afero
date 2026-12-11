@@ -1194,3 +1194,98 @@ func TestMemMapFsFileNameKeepsRelativeName(t *testing.T) {
 		}
 	}
 }
+
+func TestMemMapFsRenameConcurrentSameSource(t *testing.T) {
+	t.Parallel()
+
+	const (
+		iterations = 50
+		workers    = 32
+	)
+
+	for iter := range iterations {
+		fs := NewMemMapFs()
+		if err := fs.MkdirAll("/src/nested", 0o755); err != nil {
+			t.Fatalf("iter %d: MkdirAll src: %v", iter, err)
+		}
+		if err := WriteFile(fs, "/src/nested/file.txt", []byte("payload"), 0o644); err != nil {
+			t.Fatalf("iter %d: WriteFile: %v", iter, err)
+		}
+		for w := range workers {
+			if err := fs.MkdirAll(fmt.Sprintf("/dst-%d", w), 0o755); err != nil {
+				t.Fatalf("iter %d: MkdirAll dst-%d: %v", iter, w, err)
+			}
+		}
+
+		start := make(chan struct{})
+		errs := make([]error, workers)
+		var wg sync.WaitGroup
+		for w := range workers {
+			wg.Go(func() {
+				<-start
+				errs[w] = fs.Rename("/src", fmt.Sprintf("/dst-%d/moved", w))
+			})
+		}
+		close(start)
+		wg.Wait()
+
+		winner := -1
+		for w, err := range errs {
+			if err == nil {
+				if winner != -1 {
+					t.Fatalf(
+						"iter %d: multiple concurrent renames succeeded: %d and %d",
+						iter,
+						winner,
+						w,
+					)
+				}
+				winner = w
+				continue
+			}
+			if !os.IsNotExist(err) {
+				t.Fatalf("iter %d: worker %d unexpected error: %v", iter, w, err)
+			}
+		}
+		if winner == -1 {
+			t.Fatalf("iter %d: expected exactly one winning rename, got none", iter)
+		}
+
+		if _, err := fs.Stat("/src"); !os.IsNotExist(err) {
+			t.Fatalf("iter %d: source /src still exists after rename: %v", iter, err)
+		}
+		got, err := ReadFile(fs, fmt.Sprintf("/dst-%d/moved/nested/file.txt", winner))
+		if err != nil {
+			t.Fatalf("iter %d: ReadFile winner descendant: %v", iter, err)
+		}
+		if string(got) != "payload" {
+			t.Fatalf("iter %d: winner payload = %q, want %q", iter, got, "payload")
+		}
+
+		// Verify parent directory listings are consistent.
+		winnerEntries, err := ReadDir(fs, fmt.Sprintf("/dst-%d", winner))
+		if err != nil {
+			t.Fatalf("iter %d: ReadDir winner parent: %v", iter, err)
+		}
+		if len(winnerEntries) != 1 || winnerEntries[0].Name() != "moved" {
+			t.Fatalf("iter %d: winner parent entries = %v, want [moved]", iter, winnerEntries)
+		}
+		for w := range workers {
+			if w == winner {
+				continue
+			}
+			entries, err := ReadDir(fs, fmt.Sprintf("/dst-%d", w))
+			if err != nil {
+				t.Fatalf("iter %d: ReadDir loser parent dst-%d: %v", iter, w, err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf(
+					"iter %d: loser parent dst-%d unexpectedly has %d entries",
+					iter,
+					w,
+					len(entries),
+				)
+			}
+		}
+	}
+}
