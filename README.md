@@ -4,29 +4,51 @@
 [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/spf13/afero/ci.yaml?branch=master&amp;style=flat-square)](https://github.com/spf13/afero/actions?query=workflow%3ACI)
 [![GoDoc](https://pkg.go.dev/badge/mod/github.com/spf13/afero)](https://pkg.go.dev/mod/github.com/spf13/afero)
 [![Go Report Card](https://goreportcard.com/badge/github.com/spf13/afero)](https://goreportcard.com/report/github.com/spf13/afero)
-![Go Version](https://img.shields.io/badge/go%20version-%3E=1.23-61CFDD.svg?style=flat-square")
+![Go Version](https://img.shields.io/badge/go%20version-%3E=1.25-61CFDD.svg?style=flat-square)
 
 
-# Afero: The Universal Filesystem Abstraction for Go
+# Afero: Composable Writable Filesystems for Go
 
-Afero is a filesystem abstraction library for Go that works as a drop-in replacement for the standard `os` package. Adopt it with minimal code changes, then swap any backend—local disk, in-memory, cloud, or archive—without touching your application logic.
-
-Two headline benefits: **testing becomes trivial** (replace the OS with a fast in-memory filesystem in one line, no disk cleanup required), and **your code stays portable** across any storage backend through a single `afero.Fs` interface.
+Afero is a composable, writable filesystem layer for Go that complements the standard library's `io/fs` (read-only interfaces) and `os.Root` (kernel-enforced local disk confinement). Write application code against `afero.Fs` once, then compose layers—copy-on-write overlays, read caches, read-only views, regex filters—and run over local disk, in-memory storage, or archives without changing application logic.
 
 ## Why Afero?
 
-Afero elevates filesystem interaction beyond simple file reading and writing, offering solutions for testability, flexibility, and advanced architecture.
+Go's standard library gives you `io/fs` for read-only trees and `os.Root` (Go 1.24+) for kernel-enforced directory confinement on local disk. Afero provides the **composable, writable filesystem layer** alongside both:
 
 🔑 **Key Features:**
 
-*   **Universal API:** Write your code once. Run it against the local OS, in-memory storage, ZIP/TAR archives, or remote systems (SFTP, GCS).
-*   **Ultimate Testability:** Utilize `MemMapFs`, a fully concurrent-safe, read/write in-memory filesystem. Write fast, isolated, and reliable unit tests without touching the physical disk or worrying about cleanup.
-*   **Powerful Composition:** Afero's hidden superpower. Layer filesystems on top of each other to create sophisticated behaviors:
-    *   **Sandboxing:** Use `CopyOnWriteFs` to create temporary scratch spaces that isolate changes from the base filesystem.
-    *   **Caching:** Use `CacheOnReadFs` to automatically layer a fast cache (like memory) over a slow backend (like a network drive).
-    *   **Security Jails:** Use `BasePathFs` to restrict application access to a specific subdirectory (chroot).
-*   **`os` Package Compatibility:** Afero mirrors the functions in the standard `os` package, making adoption and refactoring seamless.
-*   **`io/fs` Compatibility:** Fully compatible with the Go standard library's `io/fs` interfaces.
+*   **Composable Writable Layers:** Combine filesystems to create rich behaviors without touching application code:
+    *   **Copy-on-Write Overlays:** Use `CopyOnWriteFs` to isolate writes in a scratch overlay while reading from an immutable base.
+    *   **Caching:** Use `CacheOnReadFs` to layer a fast cache (like memory) over a slow backend.
+    *   **Read-Only & Filtered Views:** Use `ReadOnlyFs` and `RegexpFs` to restrict mutations or filter visible entries.
+    *   **Path Scoping & Confinement:** Use `BasePathFs` for lexical path prefixing over any `afero.Fs`; for kernel-enforced directory confinement on local disk, use Go's standard `*os.Root` (an `OsRootFs` adapter is planned).
+*   **Standard Library Interop:** Bridge seamlessly with `io/fs` (`afero.NewIOFS` / `afero.FromIOFS`) and pair with Go 1.24+'s `*os.Root` when kernel-enforced local-disk confinement is required.
+*   **`os` Package Compatibility:** Mirrors the standard `os` package operations, keeping adoption and refactoring straightforward.
+*   **Fast In-Memory Testing:** Swap `OsFs` for `MemMapFs`, a concurrent-safe in-memory filesystem, to test complex read/write, rename, and layering logic with zero disk I/O.
+*   **Multiple Backends:** Run the same code against local OS, in-memory storage, ZIP/TAR archives, or third-party cloud backends.
+
+## Choosing Between `io/fs`, `os.Root`, and Afero
+
+| Capability | `io/fs` (stdlib) | `os.Root` (Go 1.24+) | `afero.Fs` |
+| :--- | :--- | :--- | :--- |
+| **Read operations** | ✅ Standard interface | ✅ Local disk only | ✅ Any backend |
+| **Create / write / rename / remove** | ❌ Read-only | ✅ Local disk only | ✅ Full read/write API |
+| **Kernel-enforced confinement (blocks symlinks & TOCTOU)** | ⚠️ Backend-dependent | ✅ Yes (`openat2` / kernel handle) | ❌ `BasePathFs` is lexical only (use `*os.Root`; `OsRootFs` planned) |
+| **Composable layers (CoW, cache, read-only, regex)** | ❌ Manual | ❌ Concrete OS type | ✅ Built-in wrappers |
+| **Swappable backends (memory, ZIP/TAR, disk, 3rd-party)** | ✅ Read-only | ❌ Local OS only | ✅ Read/write & read-only |
+| **When to pick it** | Read-only consumers, `embed.FS`, `fstest` | Direct local disk I/O with strict symlink/TOCTOU confinement | Writable filesystem abstraction, layered composition, or in-memory read/write testing |
+
+Afero complements both standard library primitives—wrap any `afero.Fs` as a standard `io/fs.FS` with `afero.NewIOFS`, or adapt an `io/fs.FS` (such as `embed.FS`) into Afero with `afero.FromIOFS`:
+
+```go
+import "io/fs"
+
+// Create a writable Afero filesystem
+var myAferoFs afero.Fs = afero.NewMemMapFs()
+
+// Expose it as a standard library fs.FS (read-only view)
+var myIoFs fs.FS = afero.NewIOFS(myAferoFs)
+```
 
 ## Installation
 
@@ -46,14 +68,14 @@ import "github.com/spf13/afero"
 | | **MemMapFs** | `afero.NewMemMapFs()` | A fast, atomic, concurrent-safe, in-memory filesystem. Ideal for testing. | ✅ Official |
 | **Composition** | **CopyOnWriteFs**| `afero.NewCopyOnWriteFs(base, overlay)` | A read-only base with a writable overlay. Ideal for sandboxing. | ✅ Official |
 | | **CacheOnReadFs**| `afero.NewCacheOnReadFs(base, cache, ttl)` | Lazily caches files from a slow base into a fast layer on first read. | ✅ Official |
-| | **BasePathFs** | `afero.NewBasePathFs(source, path)` | Restricts operations to a subdirectory (chroot/jail). | ✅ Official |
+| | **BasePathFs** | `afero.NewBasePathFs(source, path)` | Lexical path prefixing to a subdirectory (not a symlink/TOCTOU sandbox; use Go's `*os.Root` for kernel confinement; `OsRootFs` planned). | ✅ Official |
 | | **ReadOnlyFs** | `afero.NewReadOnlyFs(source)` | Provides a read-only view, preventing any modifications. | ✅ Official |
 | | **RegexpFs** | `afero.NewRegexpFs(source, regexp)` | Filters a filesystem, only showing files that match a regex. | ✅ Official |
 | **Utility** | **HttpFs** | `afero.NewHttpFs(source)` | Wraps any Afero filesystem to be served via `http.FileServer`. | ✅ Official |
 | **Archives** | **ZipFs** | `zipfs.New(zipReader)` | Read-only access to files within a ZIP archive. | ✅ Official |
 | | **TarFs** | `tarfs.New(tarReader)` | Read-only access to files within a TAR archive. | ✅ Official |
-| **Network** | **GcsFs** | `gcsfs.NewGcsFs(...)` | Google Cloud Storage backend. | ⚡ Experimental |
-| | **SftpFs** | `sftpfs.New(...)` | SFTP backend. | ⚡ Experimental |
+| **Network** | **GcsFs** | `gcsfs.NewGcsFs(...)` | Google Cloud Storage backend. For new projects, prefer [`gocloud.dev/blob`](https://gocloud.dev/blob) or community drivers like [`fclairamb/afero-s3`](https://github.com/fclairamb/afero-s3). | ⚠️ Maintenance-only / Deprecated |
+| | **SftpFs** | `sftpfs.New(...)` | SFTP backend. For new projects, prefer [`github.com/pkg/sftp`](https://github.com/pkg/sftp) directly. | ⚠️ Maintenance-only / Deprecated |
 | **3rd Party Cloud** | **S3Fs** | [`fclairamb/afero-s3`](https://github.com/fclairamb/afero-s3) | Production-ready S3 backend built on official AWS SDK. | 🔹 3rd Party |
 | | **MinioFs** | [`cpyun/afero-minio`](https://github.com/cpyun/afero-minio) | MinIO object storage backend with S3 compatibility. | 🔹 3rd Party |
 | | **DriveFs** | [`fclairamb/afero-gdrive`](https://github.com/fclairamb/afero-gdrive) | Google Drive backend with streaming support. | 🔹 3rd Party |
@@ -175,24 +197,24 @@ data1, _ := afero.ReadFile(cachedFs, "data.json")
 data2, _ := afero.ReadFile(cachedFs, "data.json")
 ```
 
-### Example 3: Security Jails (chroot)
+### Example 3: Subdirectory Path Prefixing (`BasePathFs`) vs. Kernel Confinement (`os.Root`)
 
-**Problem:** You need to expose filesystem access to a plugin, template engine, or user-submitted process but directory traversal must be impossible. It should only ever see a single rooted directory.
+**Problem:** You want a component to operate relative to a subdirectory root on any `afero.Fs` (in-memory, archive, or composed layer).
 
 ```go
-osFs := afero.NewOsFs()
+memFs := afero.NewMemMapFs()
 
-// Create a filesystem rooted at /home/user/public
-// The application cannot access anything above this directory.
-jailedFs := afero.NewBasePathFs(osFs, "/home/user/public")
+// Scope operations to /workspace/public via lexical path prefixing
+scopedFs := afero.NewBasePathFs(memFs, "/workspace/public")
 
-// To the application, this is reading "/"
-// In reality, it's reading "/home/user/public/"
-dirInfo, err := afero.ReadDir(jailedFs, "/")
+// To the caller, "/" maps to "/workspace/public"
+dirInfo, err := afero.ReadDir(scopedFs, "/")
 
-// Attempts to access parent directories fail
-_, err = jailedFs.Open("../secrets.txt") // Returns an error
+// Lexical parent traversal ("../") is rejected
+_, err = scopedFs.Open("../secrets.txt") // Returns an error
 ```
+
+> **Security note:** `BasePathFs` performs **lexical path prefixing only**. It does **not** prevent symlink escapes or TOCTOU races on an OS filesystem and is **not** a chroot or security jail. When you need kernel-enforced directory confinement against untrusted paths or symlinks on local disk, use Go's standard `*os.Root` (an `OsRootFs` adapter is planned).
 
 ## Real-World Use Cases
 
@@ -223,8 +245,8 @@ func (p *DocumentProcessor) Process(inputPath, outputPath string) error {
 // Use with local filesystem
 processor := NewDocumentProcessor(afero.NewOsFs())
 
-// Use with Google Cloud Storage
-processor := NewDocumentProcessor(gcsFS)
+// Use with a community cloud storage backend (e.g., fclairamb/afero-s3)
+processor := NewDocumentProcessor(s3Fs)
 
 // Use with in-memory filesystem for testing
 processor := NewDocumentProcessor(afero.NewMemMapFs())
@@ -320,31 +342,9 @@ func TestSaveUserData(t *testing.T) {
 - 🔒 **Safe** - Can't accidentally modify real files
 - 🏃 **Parallel** - Tests can run concurrently without conflicts
 
-## Afero vs. `io/fs` (Go 1.16+)
-
-Go 1.16 introduced the `io/fs` package, which provides a standard abstraction for **read-only** filesystems.
-
-Afero complements `io/fs` by focusing on different needs:
-
-*   **Use `io/fs` when:** You only need to read files and want to conform strictly to the standard library interfaces.
-*   **Use Afero when:**
-    *   Your application needs to **create, write, modify, or delete** files.
-    *   You need to test complex read/write interactions (e.g., renaming, concurrent writes).
-    *   You need advanced compositional features (Copy-on-Write, Caching, etc.).
-
-Afero is fully compatible with `io/fs`. You can wrap any Afero filesystem to satisfy the `fs.FS` interface using `afero.NewIOFS`:
-
-```go
-import "io/fs"
-
-// Create an Afero filesystem (writable)
-var myAferoFs afero.Fs = afero.NewMemMapFs()
-
-// Convert it to a standard library fs.FS (read-only view)
-var myIoFs fs.FS = afero.NewIOFS(myAferoFs)
-```
-
 ## Third-Party Backends & Ecosystem
+
+> **Note on `gcsfs` and `sftpfs`:** The in-repo `github.com/spf13/afero/gcsfs` and `github.com/spf13/afero/sftpfs` submodules are **maintenance-only / deprecated** (security and compatibility fixes only; no new features). For cloud object storage (GCS, S3, Azure Blob), we recommend [`gocloud.dev/blob`](https://gocloud.dev/blob) or mature community Afero drivers such as [`fclairamb/afero-s3`](https://github.com/fclairamb/afero-s3). For SFTP, prefer [`github.com/pkg/sftp`](https://github.com/pkg/sftp) directly.
 
 The Afero community has developed numerous backends and tools that extend the library's capabilities. Below are curated, well-maintained options organized by maturity and reliability.
 
@@ -455,13 +455,7 @@ func main() {
 
 ## Contributing
 
-We welcome contributions! The project is mature, but we are actively looking for contributors to help implement and stabilize network/cloud backends.
-
-* 🔥 **Microsoft Azure Blob Storage**  
-* 🔒 **Modern Encryption Backend** - Built on secure, contemporary crypto (not legacy EncFS)  
-* 🐙 **Canonical go-git Adapter** - Unified solution for Git integration  
-* 📡 **SSH/SCP Backend** - Secure remote file operations  
-*  Stabilization of existing experimental backends (GCS, SFTP)
+We welcome contributions! Focus areas for the core library include standard library interoperability (`io/fs`, `os.Root`), concurrency and semantic correctness across wrappers, and ecosystem adapters. Cloud and network storage backends live best as dedicated third-party modules rather than inside this repository.
 
 To contribute:
 1. Fork the repository
@@ -477,9 +471,9 @@ Afero is released under the Apache 2.0 license. See [LICENSE.txt](https://github
 ## 🔗 Additional Resources
 
 - [📖 Full API Documentation](https://pkg.go.dev/github.com/spf13/afero)
-- [🎯 Examples Repository](https://github.com/spf13/afero/tree/master/examples)
 - [📋 Release Notes](https://github.com/spf13/afero/releases)
-- [❓ GitHub Discussions](https://github.com/spf13/afero/discussions)
+- [🐛 GitHub Issues](https://github.com/spf13/afero/issues)
+- [🛡️ Security Policy](https://github.com/spf13/afero/blob/master/SECURITY.md)
 
 ---
 

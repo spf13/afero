@@ -1,6 +1,6 @@
 module github.com/spf13/afero/sftpfs
 
-go 1.26.0
+go 1.25.0
 
 replace github.com/spf13/afero => ../
 
@@ -13,5 +13,5 @@ require (
 require (
 	github.com/kr/fs v0.1.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 )
