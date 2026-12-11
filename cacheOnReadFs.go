@@ -29,6 +29,11 @@ func NewCacheOnReadFs(base Fs, layer Fs, cacheTime time.Duration) Fs {
 	return &CacheOnReadFs{base: base, layer: layer, cacheTime: cacheTime}
 }
 
+// Unwrap returns the underlying base filesystem.
+func (u *CacheOnReadFs) Unwrap() Fs {
+	return u.base
+}
+
 type cacheState int
 
 const (

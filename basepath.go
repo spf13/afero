@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -15,6 +16,7 @@ var (
 	_ fs.ReadDirFile = (*BasePathFile)(nil)
 	_ io.WriterTo    = (*BasePathFile)(nil)
 	_ io.ReaderFrom  = (*BasePathFile)(nil)
+	_ syscall.Conn   = (*basePathFileConn)(nil)
 )
 
 // The BasePathFs restricts all operations to a given path within an Fs.
@@ -33,6 +35,28 @@ type BasePathFs struct {
 type BasePathFile struct {
 	File
 	path string
+}
+
+// Unwrap returns the underlying File.
+func (f *BasePathFile) Unwrap() File {
+	return f.File
+}
+
+type basePathFileConn struct {
+	*BasePathFile
+	conn syscall.Conn
+}
+
+func (f *basePathFileConn) SyscallConn() (syscall.RawConn, error) {
+	return f.conn.SyscallConn()
+}
+
+func wrapBasePathFile(sourcef File, basePath string) File {
+	bpf := &BasePathFile{File: sourcef, path: basePath}
+	if sc, ok := sourcef.(syscall.Conn); ok {
+		return &basePathFileConn{BasePathFile: bpf, conn: sc}
+	}
+	return bpf
 }
 
 func (f *BasePathFile) Name() string {
@@ -63,6 +87,11 @@ func (f *BasePathFile) ReadFrom(r io.Reader) (int64, error) {
 
 func NewBasePathFs(source Fs, path string) Fs {
 	return &BasePathFs{source: source, path: path}
+}
+
+// Unwrap returns the underlying filesystem.
+func (b *BasePathFs) Unwrap() Fs {
+	return b.source
 }
 
 // on a file outside the base path it returns the given file name and an error,
@@ -164,7 +193,7 @@ func (b *BasePathFs) OpenFile(name string, flag int, mode os.FileMode) (f File, 
 	if err != nil {
 		return nil, err
 	}
-	return &BasePathFile{sourcef, b.path}, nil
+	return wrapBasePathFile(sourcef, b.path), nil
 }
 
 func (b *BasePathFs) Open(name string) (f File, err error) {
@@ -175,7 +204,7 @@ func (b *BasePathFs) Open(name string) (f File, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &BasePathFile{File: sourcef, path: b.path}, nil
+	return wrapBasePathFile(sourcef, b.path), nil
 }
 
 func (b *BasePathFs) Mkdir(name string, mode os.FileMode) (err error) {
@@ -200,7 +229,7 @@ func (b *BasePathFs) Create(name string) (f File, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &BasePathFile{File: sourcef, path: b.path}, nil
+	return wrapBasePathFile(sourcef, b.path), nil
 }
 
 func (b *BasePathFs) LstatIfPossible(name string) (os.FileInfo, bool, error) {
