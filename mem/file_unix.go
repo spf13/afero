@@ -17,7 +17,10 @@
 
 package mem
 
-import "syscall"
+import (
+	"syscall"
+	"time"
+)
 
 func sysFromFileInfo(s *FileInfo) interface{} {
 	sys := &syscall.Stat_t{
@@ -28,5 +31,13 @@ func sysFromFileInfo(s *FileInfo) interface{} {
 	if !s.dir {
 		sys.Size = int64(len(s.data))
 	}
+	setStatModTime(sys, s.modtime)
 	return sys
+}
+
+// Native field widths vary by platform. Keep seconds separate so dates
+// outside the range of time.Time.UnixNano are preserved.
+func setTimespec[S, N int32 | int64](sec *S, nsec *N, t time.Time) {
+	*sec = S(t.Unix())
+	*nsec = N(t.Nanosecond())
 }
