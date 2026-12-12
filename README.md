@@ -1,21 +1,63 @@
-<img src="https://cloud.githubusercontent.com/assets/173412/11490338/d50e16dc-97a5-11e5-8b12-019a300d0fcb.png" alt="afero logo-sm"/>
-
-
-[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/spf13/afero/ci.yaml?branch=master&amp;style=flat-square)](https://github.com/spf13/afero/actions?query=workflow%3ACI)
-[![GoDoc](https://pkg.go.dev/badge/mod/github.com/spf13/afero)](https://pkg.go.dev/mod/github.com/spf13/afero)
-[![Go Report Card](https://goreportcard.com/badge/github.com/spf13/afero)](https://goreportcard.com/report/github.com/spf13/afero)
-![Go Version](https://img.shields.io/badge/go%20version-%3E=1.25-61CFDD.svg?style=flat-square)
-
+<p align="center">
+  <a href="https://afero.spf13.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/afero-logo-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset=".github/afero-logo-light.svg">
+      <img src=".github/afero-logo-light.svg" alt="Afero" height="56">
+    </picture>
+  </a>
+</p>
 
 # Afero: Composable Writable Filesystems for Go
 
-Afero is a composable, writable filesystem layer for Go that complements the standard library's `io/fs` (read-only interfaces) and `os.Root` (kernel-enforced local disk confinement). Write application code against `afero.Fs` once, then compose layers—copy-on-write overlays, read caches, read-only views, regex filters—and run over local disk, in-memory storage, or archives without changing application logic.
+**Write against `afero.Fs` once, then run over local disk, memory, or archives and stack copy-on-write sandboxes, caches, and read-only views on top.**
+
+<p align="center">
+  <a href="https://afero.spf13.com"><strong>Website</strong></a> ·
+  <a href="https://afero.spf13.com/docs/">Docs</a> ·
+  <a href="https://pkg.go.dev/github.com/spf13/afero">Go Reference</a> ·
+  <a href="https://github.com/spf13/afero/network/dependents">Used by 214k+ repos</a> ·
+  <a href="https://github.com/sponsors/spf13">Sponsor</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/spf13/afero/actions?query=workflow%3ACI"><img src="https://img.shields.io/github/actions/workflow/status/spf13/afero/ci.yaml?branch=master&amp;style=flat-square" alt="CI"></a>
+  <a href="https://pkg.go.dev/github.com/spf13/afero"><img src="https://img.shields.io/badge/Go%20Reference-pkg.go.dev-007D9C?style=flat-square" alt="Go Reference"></a>
+  <img src="https://img.shields.io/badge/Go-%3E%3D1.25-00ADD8?style=flat-square" alt="Go Version">
+  <img src="https://img.shields.io/badge/License-Apache%202.0-3B82F6?style=flat-square" alt="License">
+</p>
+
+## Quickstart
+
+```bash
+go get github.com/spf13/afero
+```
+
+```go
+package main
+
+import "github.com/spf13/afero"
+
+func main() {
+	base := afero.NewReadOnlyFs(afero.NewOsFs())  // real disk, held immutable
+	overlay := afero.NewMemMapFs()                // writes land in memory
+	fs := afero.NewCopyOnWriteFs(base, overlay)   // reads fall through, writes never touch disk
+
+	_ = afero.WriteFile(fs, "config.yaml", []byte("debug: true"), 0o644)
+}
+```
+
+<p align="center">
+  <strong>6.7k</strong> GitHub stars ·
+  <strong>3.9k+</strong> Go modules import it on <a href="https://pkg.go.dev/github.com/spf13/afero?tab=importedby">pkg.go.dev</a> ·
+  <strong>214k+</strong> repositories <a href="https://github.com/spf13/afero/network/dependents">depend on it</a>
+</p>
 
 ## Why Afero?
 
 Go's standard library gives you `io/fs` for read-only trees and `os.Root` (Go 1.24+) for kernel-enforced directory confinement on local disk. Afero provides the **composable, writable filesystem layer** alongside both:
 
-🔑 **Key Features:**
+**Key Features:**
 
 *   **Composable Writable Layers:** Combine filesystems to create rich behaviors without touching application code:
     *   **Copy-on-Write Overlays:** Use `CopyOnWriteFs` to isolate writes in a scratch overlay while reading from an immutable base.
@@ -61,6 +103,8 @@ import "github.com/spf13/afero"
 ```
 
 ## Backend Reference
+
+Every backend implements the same `afero.Fs` interface, chosen at construction time — nothing else in your code changes. Full per-backend guides and runnable examples live in the [docs](https://afero.spf13.com/docs/backends/).
 
 | Type | Backend | Constructor | Description | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -148,7 +192,7 @@ func TestProcessConfiguration(t *testing.T) {
 
 ## Afero's Superpower: Composition
 
-Afero's most unique feature is its ability to combine filesystems. This allows you to build complex behaviors out of simple components, keeping your application logic clean.
+Afero's most unique feature is its ability to combine filesystems. This allows you to build complex behaviors out of simple components, keeping your application logic clean. See [Composition](https://afero.spf13.com/docs/composition/) in the docs for the full pattern catalog.
 
 ### Example 1: Sandboxing with Copy-on-Write
 
@@ -464,16 +508,27 @@ To contribute:
 4. Push to the branch (`git push origin my-new-feature`)
 5. Create a new Pull Request
 
-## 📄 License
+## Works together · spf13 Go ecosystem
 
-Afero is released under the Apache 2.0 license. See [LICENSE.txt](https://github.com/spf13/afero/blob/master/LICENSE.txt) for details.
+| Project | Role |
+| :--- | :--- |
+| **[Cobra](https://cobra.dev)** | Commander for modern Go CLIs — commands, flags, completions, docs |
+| **[Viper](https://viper.spf13.com)** | Configuration layer — files, env, flags, remote stores |
+| **[pflag](https://pflag.spf13.com)** | POSIX/GNU-style flags behind Cobra and Viper |
+| **[Afero](https://afero.spf13.com)** | Composable, writable filesystem abstraction — this repository |
+| **[FileFlow](https://fileflow.spf13.com)** | Safe file moves, copies, and renames across filesystems and untrusted paths |
+| **[Pathologize](https://pathologize.spf13.com)** | Turns untrusted path segments into safe filenames |
 
-## 🔗 Additional Resources
+## License
 
-- [📖 Full API Documentation](https://pkg.go.dev/github.com/spf13/afero)
-- [📋 Release Notes](https://github.com/spf13/afero/releases)
-- [🐛 GitHub Issues](https://github.com/spf13/afero/issues)
-- [🛡️ Security Policy](https://github.com/spf13/afero/blob/master/SECURITY.md)
+Afero is released under the [Apache 2.0 license](https://github.com/spf13/afero/blob/master/LICENSE.txt). If it saves you time, [sponsor its development](https://github.com/sponsors/spf13).
+
+## Additional Resources
+
+- [Full API Documentation](https://pkg.go.dev/github.com/spf13/afero)
+- [Release Notes](https://github.com/spf13/afero/releases)
+- [GitHub Issues](https://github.com/spf13/afero/issues)
+- [Security Policy](https://github.com/spf13/afero/blob/master/SECURITY.md)
 
 ---
 

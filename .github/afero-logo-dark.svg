@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 56" role="img" aria-label="Afero">
+  <g stroke="#38BDF8" stroke-width="2" stroke-linejoin="round">
+    <polygon points="20,41 46,29 72,41 46,53" fill="#38BDF8" fill-opacity="0.12" stroke-opacity="0.55"/>
+    <polygon points="20,28 46,16 72,28 46,40" fill="#38BDF8" fill-opacity="0.28" stroke-opacity="0.8"/>
+    <polygon points="20,15 46,3 72,15 46,27" fill="#38BDF8"/>
+  </g>
+  <text x="88" y="44" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1" fill="#38BDF8">Afero</text>
+</svg>
