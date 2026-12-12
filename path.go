@@ -112,7 +112,7 @@ func Walk(fs Fs, root string, walkFn filepath.WalkFunc) error {
 }
 
 // readDirEntries reads the directory named by dirname and returns
-// a sorted list of directory entries.
+// the available directory entries in sorted order, even if reading fails.
 func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 	f, err := fs.Open(dirname)
 	if err != nil {
@@ -124,16 +124,10 @@ func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 
 	if rdf, ok := f.(iofs.ReadDirFile); ok {
 		entries, err = rdf.ReadDir(-1)
-		if err != nil {
-			return nil, err
-		}
 	} else {
 		var infos []os.FileInfo
 
 		infos, err = f.Readdir(-1)
-		if err != nil {
-			return nil, err
-		}
 
 		entries = make([]iofs.DirEntry, len(infos))
 
@@ -144,7 +138,7 @@ func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 
-	return entries, nil
+	return entries, err
 }
 
 // walkDir recursively descends path, calling walkDirFn.
