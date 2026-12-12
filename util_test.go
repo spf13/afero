@@ -18,12 +18,16 @@
 package afero
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"testing/iotest"
 	"time"
 )
 
@@ -177,18 +181,53 @@ func TestReaderContains(t *testing.T) {
 		{"a", [][]byte{[]byte("")}, false},
 		{"", [][]byte{[]byte("")}, false},
 	} {
-		result := readerContainsAny(strings.NewReader(this.v1), this.v2...)
-		if result != this.expect {
-			t.Errorf("[%d] readerContains: got %t but expected %t", i, result, this.expect)
+		result, err := readerContainsAny(strings.NewReader(this.v1), this.v2...)
+		if result != this.expect || err != nil {
+			t.Errorf("[%d] readerContainsAny: got (%t, %v), want (%t, nil)", i, result, err, this.expect)
 		}
 	}
 
-	if readerContainsAny(nil, []byte("a")) {
-		t.Error("readerContains with nil reader")
+	if got, err := readerContainsAny(nil, []byte("a")); got || err != nil {
+		t.Errorf("readerContainsAny with nil reader: got (%t, %v), want (false, nil)", got, err)
 	}
 
-	if readerContainsAny(nil, nil) {
-		t.Error("readerContains with nil arguments")
+	if got, err := readerContainsAny(nil, nil); got || err != nil {
+		t.Errorf("readerContainsAny with nil arguments: got (%t, %v), want (false, nil)", got, err)
+	}
+}
+
+func TestReaderContainsShortReads(t *testing.T) {
+	r := iotest.OneByteReader(strings.NewReader("abcde"))
+	if got, err := readerContainsAny(r, []byte("de")); !got || err != nil {
+		t.Errorf("readerContainsAny: got (%t, %v), want (true, nil)", got, err)
+	}
+}
+
+func TestReaderContainsUnexpectedEOF(t *testing.T) {
+	for _, tt := range []struct {
+		needle string
+		want   bool
+		err    error
+	}{
+		{"abc", true, nil},
+		{"xyz", false, io.ErrUnexpectedEOF},
+	} {
+		r := io.MultiReader(strings.NewReader("abc"), iotest.ErrReader(io.ErrUnexpectedEOF))
+		got, err := readerContainsAny(iotest.DataErrReader(r), []byte(tt.needle))
+		if got != tt.want || !errors.Is(err, tt.err) {
+			t.Errorf("readerContainsAny(%q): got (%t, %v), want (%t, %v)", tt.needle, got, err, tt.want, tt.err)
+		}
+	}
+}
+
+func TestFileContainsReadError(t *testing.T) {
+	fs := FromIOFS{FS: fstest.MapFS{}}
+	needle := []byte("a")
+	if got, err := FileContainsBytes(fs, ".", needle); got || !errors.Is(err, os.ErrInvalid) {
+		t.Errorf("FileContainsBytes on directory: got (%t, %v), want (false, %v)", got, err, os.ErrInvalid)
+	}
+	if got, err := FileContainsAnyBytes(fs, ".", [][]byte{needle}); got || !errors.Is(err, os.ErrInvalid) {
+		t.Errorf("FileContainsAnyBytes on directory: got (%t, %v), want (false, %v)", got, err, os.ErrInvalid)
 	}
 }
 
