@@ -15,7 +15,6 @@ package afero
 
 import (
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -292,11 +291,7 @@ func (m *MemMapFs) OpenFile(name string, flag int, perm os.FileMode) (File, erro
 		file = newFileHandle(file.(*mem.File).Data(), file.Name(), true)
 	}
 	if flag&os.O_APPEND > 0 {
-		_, err = file.Seek(0, io.SeekEnd)
-		if err != nil {
-			file.Close()
-			return nil, err
-		}
+		file = mem.NewAppendFileHandle(file.(*mem.File).Data())
 	}
 	if flag&os.O_TRUNC > 0 && flag&(os.O_RDWR|os.O_WRONLY) > 0 {
 		err = file.Truncate(0)
