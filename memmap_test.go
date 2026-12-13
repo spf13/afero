@@ -1289,3 +1289,79 @@ func TestMemMapFsRenameConcurrentSameSource(t *testing.T) {
 		}
 	}
 }
+
+// TestMemMapFsRenameOrphanDoesNotPanic ensures that renaming or removing an
+// entry whose parent directory no longer exists returns an error instead of
+// panicking. Previously unRegisterWithParent called log.Panic (and could also
+// nil-dereference) when the parent could not be found, crashing the program on
+// ordinary API calls. See the regression where removing a directory leaves its
+// children behind and a later Rename/Remove panics.
+func TestMemMapFsRenameOrphanDoesNotPanic(t *testing.T) {
+	assertNoPanic := func(t *testing.T, name string, fn func() error) error {
+		t.Helper()
+		var err error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("%s panicked: %v", name, r)
+				}
+			}()
+			err = fn()
+		}()
+		return err
+	}
+
+	t.Run("Rename", func(t *testing.T) {
+		fs := NewMemMapFs()
+		f, err := fs.Create("/dir/file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		// Removing the directory leaves "/dir/file" orphaned in the fs.
+		if err := fs.Remove("/dir"); err != nil {
+			t.Fatal(err)
+		}
+		err = assertNoPanic(t, "Rename", func() error {
+			return fs.Rename("/dir/file", "/moved")
+		})
+		if err == nil {
+			t.Fatalf("Rename of orphaned entry: expected an error, got nil")
+		}
+	})
+
+	t.Run("Remove", func(t *testing.T) {
+		fs := NewMemMapFs()
+		f, err := fs.Create("/dir/file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if err := fs.Remove("/dir"); err != nil {
+			t.Fatal(err)
+		}
+		err = assertNoPanic(t, "Remove", func() error {
+			return fs.Remove("/dir/file")
+		})
+		if err == nil {
+			t.Fatalf("Remove of orphaned entry: expected an error, got nil")
+		}
+	})
+
+	t.Run("RemoveAll", func(t *testing.T) {
+		fs := NewMemMapFs()
+		f, err := fs.Create("/dir/file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if err := fs.Remove("/dir"); err != nil {
+			t.Fatal(err)
+		}
+		if err := assertNoPanic(t, "RemoveAll", func() error {
+			return fs.RemoveAll("/dir/file")
+		}); err != nil {
+			t.Fatalf("RemoveAll of orphaned entry: unexpected error: %v", err)
+		}
+	})
+}
