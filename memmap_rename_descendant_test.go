@@ -1,8 +1,10 @@
 package afero_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/spf13/afero"
@@ -38,6 +40,31 @@ func TestMemMapRenameDirectoryIntoDescendant(t *testing.T) {
 				if err != nil || !info.IsDir() {
 					t.Errorf("%s lost the source directory: %v", fs.Name(), err)
 				}
+			}
+		})
+	}
+}
+
+func TestMemMapRenameFileIntoDescendant(t *testing.T) {
+	for _, destination := range []string{"source/child", "source/child/moved"} {
+		t.Run(destination, func(t *testing.T) {
+			fs := afero.NewMemMapFs()
+			const source = "source"
+			const contents = "keep this data"
+			if err := afero.WriteFile(fs, source, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			target := filepath.FromSlash(destination)
+			if err := fs.Rename(source, target); !errors.Is(err, syscall.ENOTDIR) {
+				t.Fatalf("Rename(%q, %q) = %v, want ENOTDIR", source, target, err)
+			}
+			data, err := afero.ReadFile(fs, source)
+			if err != nil || string(data) != contents {
+				t.Fatalf("source contents = (%q, %v), want (%q, nil)", data, err, contents)
+			}
+			if _, err := fs.Stat(target); !os.IsNotExist(err) {
+				t.Fatalf("destination should not exist after the rejected rename: %v", err)
 			}
 		})
 	}

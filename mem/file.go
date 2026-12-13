@@ -40,14 +40,27 @@ type File struct {
 	readOnly     bool
 	dirBuf       []*FileData
 	fileData     *FileData
+	name         string
+}
+
+// FileHandleOptions configures a new File handle.
+type FileHandleOptions struct {
+	// Name is the name returned by Name. If empty, the FileData name is used.
+	Name     string
+	ReadOnly bool
 }
 
 func NewFileHandle(data *FileData) *File {
-	return &File{fileData: data}
+	return NewFileHandleWithOptions(data, FileHandleOptions{})
 }
 
 func NewReadOnlyFileHandle(data *FileData) *File {
-	return &File{fileData: data, readOnly: true}
+	return NewFileHandleWithOptions(data, FileHandleOptions{ReadOnly: true})
+}
+
+// NewFileHandleWithOptions creates a new File handle for data.
+func NewFileHandleWithOptions(data *FileData, opts FileHandleOptions) *File {
+	return &File{fileData: data, name: opts.Name, readOnly: opts.ReadOnly}
 }
 
 func (f File) Data() *FileData {
@@ -142,6 +155,9 @@ func (f *File) Close() error {
 }
 
 func (f *File) Name() string {
+	if f.name != "" {
+		return f.name
+	}
 	return f.fileData.Name()
 }
 

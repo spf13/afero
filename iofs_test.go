@@ -1,10 +1,8 @@
-//go:build go1.16
-// +build go1.16
-
 package afero
 
 import (
 	"bytes"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -13,12 +11,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/spf13/afero/internal/common"
 )
+
+//go:embed internal/common
+var testEmbedFS embed.FS
 
 func TestIOFS(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -71,6 +73,40 @@ func TestIOFS(t *testing.T) {
 		f.Close()
 
 		if err := fstest.TestFS(NewIOFS(osfs), "dir1/dir2/test.txt"); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("use OsRootFs", func(t *testing.T) {
+		osrootfs, err := OpenRoot(t.TempDir())
+		if err != nil {
+			t.Fatal("OpenRoot failed:", err)
+		}
+		defer osrootfs.Close()
+
+		if err := osrootfs.MkdirAll("dir1/dir2", os.ModePerm); err != nil {
+			t.Fatal("MkdirAll failed:", err)
+		}
+		f, err := osrootfs.OpenFile("dir1/dir2/test.txt", os.O_RDWR|os.O_CREATE, 0o644)
+		if err != nil {
+			t.Fatal("OpenFile (O_CREATE) failed:", err)
+		}
+		if _, err := f.WriteString("hello"); err != nil {
+			f.Close()
+			t.Fatal("WriteString failed:", err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal("Close failed:", err)
+		}
+		if err := osrootfs.SymlinkIfPossible("dir2/test.txt", "dir1/link.txt"); err != nil {
+			t.Fatal("SymlinkIfPossible failed:", err)
+		}
+
+		if err := fstest.TestFS(
+			NewIOFS(osrootfs),
+			"dir1/dir2/test.txt",
+			"dir1/link.txt",
+		); err != nil {
 			t.Error(err)
 		}
 	})
@@ -139,7 +175,7 @@ func TestIOFSNativeDirEntryWhenPossible(t *testing.T) {
 	assertDirEntries(dirEntries, true)
 
 	fileCount := 0
-	err = fs.WalkDir(iofs, "", func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(iofs, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -529,6 +565,327 @@ func TestFromIOFS_File(t *testing.T) {
 	})
 }
 
+func TestIOFSValidPath(t *testing.T) {
+	t.Parallel()
+
+	base := NewMemMapFs()
+	if err := base.MkdirAll("public", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(base, "public/file.txt", []byte("public"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	iofs := NewIOFS(base)
+
+	badPaths := []string{
+		"",
+		"/public",
+		"public/",
+		"public/..",
+		"../public",
+		"public//nested",
+	}
+
+	for _, p := range badPaths {
+		t.Run("Sub/"+p, func(t *testing.T) {
+			sub, err := iofs.Sub(p)
+			if sub != nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("Sub(%q) = (%v, %v), want (nil, fs.ErrInvalid)", p, sub, err)
+			}
+		})
+		t.Run("Stat/"+p, func(t *testing.T) {
+			info, err := iofs.Stat(p)
+			if info != nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("Stat(%q) = (%v, %v), want (nil, fs.ErrInvalid)", p, info, err)
+			}
+		})
+		t.Run("ReadDir/"+p, func(t *testing.T) {
+			entries, err := iofs.ReadDir(p)
+			if entries != nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("ReadDir(%q) = (%v, %v), want (nil, fs.ErrInvalid)", p, entries, err)
+			}
+		})
+		t.Run("Lstat/"+p, func(t *testing.T) {
+			info, err := iofs.Lstat(p)
+			if info != nil || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("Lstat(%q) = (%v, %v), want (nil, fs.ErrInvalid)", p, info, err)
+			}
+		})
+		t.Run("ReadLink/"+p, func(t *testing.T) {
+			target, err := iofs.ReadLink(p)
+			if target != "" || !errors.Is(err, fs.ErrInvalid) {
+				t.Fatalf("ReadLink(%q) = (%q, %v), want (\"\", fs.ErrInvalid)", p, target, err)
+			}
+		})
+	}
+
+	t.Run("Sub valid", func(t *testing.T) {
+		same, err := iofs.Sub(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if same != iofs {
+			t.Fatalf("Sub(\".\") = %#v, want unchanged %#v", same, iofs)
+		}
+
+		sub, err := iofs.Sub("public")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := fs.ReadFile(sub, "file.txt")
+		if err != nil || string(got) != "public" {
+			t.Fatalf("ReadFile = (%q, %v), want (\"public\", nil)", got, err)
+		}
+	})
+}
+
+func TestIOFSReadLinkFS(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OsRootFs", func(t *testing.T) {
+		rfs, err := OpenRoot(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rfs.Close()
+
+		if err := WriteFile(rfs, "target.txt", []byte("body"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := rfs.SymlinkIfPossible("target.txt", "link.txt"); err != nil {
+			t.Fatal(err)
+		}
+
+		iofs := NewIOFS(rfs)
+		target, err := fs.ReadLink(iofs, "link.txt")
+		if err != nil || target != "target.txt" {
+			t.Fatalf("fs.ReadLink = (%q, %v), want (\"target.txt\", nil)", target, err)
+		}
+		linfo, err := fs.Lstat(iofs, "link.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if linfo.Mode()&fs.ModeSymlink == 0 {
+			t.Fatalf("fs.Lstat mode = %v, want ModeSymlink", linfo.Mode())
+		}
+		sinfo, err := fs.Stat(iofs, "link.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sinfo.Mode()&fs.ModeSymlink != 0 || sinfo.Size() != 4 {
+			t.Fatalf(
+				"fs.Stat = (mode=%v size=%d), want regular file size 4",
+				sinfo.Mode(),
+				sinfo.Size(),
+			)
+		}
+	})
+
+	t.Run("BasePathFs(OsFs)", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(dir, "target.txt"),
+			[]byte("body"),
+			0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("target.txt", filepath.Join(dir, "link.txt")); err != nil {
+			t.Fatal(err)
+		}
+
+		iofs := NewIOFS(NewBasePathFs(NewOsFs(), dir))
+		target, err := fs.ReadLink(iofs, "link.txt")
+		if err != nil || target != "target.txt" {
+			t.Fatalf("fs.ReadLink = (%q, %v), want (\"target.txt\", nil)", target, err)
+		}
+		linfo, err := fs.Lstat(iofs, "link.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if linfo.Mode()&fs.ModeSymlink == 0 {
+			t.Fatalf("fs.Lstat mode = %v, want ModeSymlink", linfo.Mode())
+		}
+	})
+
+	t.Run("MemMapFs and BasePathFs(MemMapFs)", func(t *testing.T) {
+		mem := NewMemMapFs()
+		if err := WriteFile(mem, "dir/file.txt", []byte("body"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, tc := range []struct {
+			name string
+			fsys IOFS
+			path string
+		}{
+			{"MemMapFs", NewIOFS(mem), "dir/file.txt"},
+			{"BasePathFs(MemMapFs)", NewIOFS(NewBasePathFs(mem, "dir")), "file.txt"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				info, err := tc.fsys.Lstat(tc.path)
+				if err != nil || info.Name() != "file.txt" {
+					t.Fatalf("Lstat = (%v, %v), want file.txt", info, err)
+				}
+				target, err := tc.fsys.ReadLink(tc.path)
+				var perr *fs.PathError
+				if target != "" || !errors.As(err, &perr) || !errors.Is(err, fs.ErrInvalid) {
+					t.Fatalf(
+						"ReadLink = (%q, %v), want (\"\", *fs.PathError wrapping fs.ErrInvalid)",
+						target,
+						err,
+					)
+				}
+			})
+		}
+	})
+}
+
+func TestFromIOFSOpenFileWriteFlags(t *testing.T) {
+	t.Parallel()
+
+	fromIOFS := FromIOFS{fstest.MapFS{
+		"file.txt": {Data: []byte("readonly"), Mode: 0o644},
+	}}
+
+	f, err := fromIOFS.OpenFile("file.txt", os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("OpenFile(O_RDONLY) failed: %v", err)
+	}
+	got, err := io.ReadAll(f)
+	f.Close()
+	if err != nil || string(got) != "readonly" {
+		t.Fatalf("read = (%q, %v), want (\"readonly\", nil)", got, err)
+	}
+
+	writeFlags := []struct {
+		name string
+		flag int
+	}{
+		{"O_WRONLY", os.O_WRONLY},
+		{"O_RDWR", os.O_RDWR},
+		{"O_CREATE", os.O_CREATE},
+		{"O_TRUNC", os.O_TRUNC},
+		{"O_APPEND", os.O_APPEND},
+		{"O_RDONLY|O_CREATE", os.O_RDONLY | os.O_CREATE},
+		{"O_WRONLY|O_CREATE|O_TRUNC", os.O_WRONLY | os.O_CREATE | os.O_TRUNC},
+	}
+
+	for _, tc := range writeFlags {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := fromIOFS.OpenFile("file.txt", tc.flag, 0o644)
+			if f != nil {
+				f.Close()
+				t.Errorf("OpenFile(%s) returned non-nil file", tc.name)
+			}
+			assertPermissionError(t, err)
+		})
+	}
+}
+
+func TestFromIOFSFailedIOCounts(t *testing.T) {
+	t.Parallel()
+
+	file, err := (FromIOFS{fstest.MapFS{"file": {Data: []byte("original")}}}).Open("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	for _, tc := range []struct {
+		name string
+		call func() (int, error)
+	}{
+		{"Write", func() (int, error) { return file.Write([]byte("new")) }},
+		{"WriteAt", func() (int, error) { return file.WriteAt([]byte("new"), 0) }},
+		{"WriteString", func() (int, error) { return file.WriteString("new") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, err := tc.call()
+			if n != 0 {
+				t.Errorf("failed %s returned %d bytes, want 0", tc.name, n)
+			}
+			assertPermissionError(t, err)
+		})
+	}
+
+	t.Run("Copy", func(t *testing.T) {
+		source := strings.NewReader("payload")
+		n, err := io.Copy(file, source)
+		if n != 0 || source.Len() != len("payload") {
+			t.Errorf("io.Copy returned %d bytes and left %d unread, want 0 and 7", n, source.Len())
+		}
+		assertPermissionError(t, err)
+	})
+
+	t.Run("UnsupportedReadAtAndSeek", func(t *testing.T) {
+		base, err := (fstest.MapFS{"file": {Data: []byte("original")}}).Open("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer base.Close()
+
+		// Hide optional io.ReaderAt and io.Seeker interfaces.
+		bare := fromIOFSFile{File: struct{ fs.File }{base}, name: "file"}
+		buf := []byte("unchanged")
+		n, err := bare.ReadAt(buf, 0)
+		if n != 0 || string(buf) != "unchanged" {
+			t.Errorf("ReadAt = (%d, %q), want (0, \"unchanged\")", n, buf)
+		}
+		assertPermissionError(t, err)
+
+		off, err := bare.Seek(0, io.SeekStart)
+		if off != 0 {
+			t.Errorf("Seek = %d, want 0", off)
+		}
+		assertPermissionError(t, err)
+	})
+}
+
+func TestFromIOFSRoundTripAndEmbedFS(t *testing.T) {
+	t.Parallel()
+
+	t.Run("MapFS round-trip with symlink", func(t *testing.T) {
+		mapFS := fstest.MapFS{
+			"dir1/hello.txt": {Data: []byte("hello"), Mode: 0o644},
+			"dir1/link.txt":  {Data: []byte("hello.txt"), Mode: fs.ModeSymlink | 0o777},
+		}
+		af := FromIOFS{mapFS}
+		rt := NewIOFS(af)
+		if err := fstest.TestFS(rt, "dir1/hello.txt", "dir1/link.txt"); err != nil {
+			t.Fatalf("fstest.TestFS(NewIOFS(FromIOFS{MapFS})): %v", err)
+		}
+		target, err := fs.ReadLink(rt, "dir1/link.txt")
+		if err != nil || target != "hello.txt" {
+			t.Fatalf("round-trip ReadLink = (%q, %v), want (\"hello.txt\", nil)", target, err)
+		}
+	})
+
+	t.Run("embed.FS round-trip", func(t *testing.T) {
+		af := FromIOFS{testEmbedFS}
+
+		data, err := ReadFile(af, "internal/common/adapters.go")
+		if err != nil {
+			t.Fatalf("ReadFile(embed.FS): %v", err)
+		}
+		if !bytes.Contains(data, []byte("package common")) {
+			t.Fatalf("unexpected embedded content")
+		}
+
+		// Writes must be rejected with fs.ErrPermission.
+		if _, err := af.OpenFile("internal/common/adapters.go", os.O_WRONLY, 0); err == nil {
+			t.Fatal("OpenFile(O_WRONLY) on embed.FS succeeded, want error")
+		} else {
+			assertPermissionError(t, err)
+		}
+
+		// Full fstest.TestFS round-trip over NewIOFS(FromIOFS{embed.FS}).
+		if err := fstest.TestFS(NewIOFS(af), "internal/common/adapters.go"); err != nil {
+			t.Fatalf("fstest.TestFS(NewIOFS(FromIOFS{embed.FS})): %v", err)
+		}
+	})
+}
+
 func assertPermissionError(t *testing.T, err error) {
 	t.Helper()
 
@@ -573,7 +930,7 @@ func BenchmarkWalkDir(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		err := fs.WalkDir(iofs, "", func(path string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(iofs, ".", func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}

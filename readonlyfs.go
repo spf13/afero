@@ -1,12 +1,16 @@
 package afero
 
 import (
+	"io"
 	"os"
 	"syscall"
 	"time"
 )
 
-var _ Lstater = (*ReadOnlyFs)(nil)
+var (
+	_ Lstater    = (*ReadOnlyFs)(nil)
+	_ RootOpener = (*ReadOnlyFs)(nil)
+)
 
 type ReadOnlyFs struct {
 	source Fs
@@ -14,6 +18,38 @@ type ReadOnlyFs struct {
 
 func NewReadOnlyFs(source Fs) Fs {
 	return &ReadOnlyFs{source: source}
+}
+
+// Unwrap returns the underlying filesystem.
+func (r *ReadOnlyFs) Unwrap() Fs {
+	return r.source
+}
+
+// OpenRoot opens a kernel-confined read-only root at name if the underlying
+// filesystem implements RootOpener. Otherwise it fails closed with
+// ErrRootUnsupported.
+func (r *ReadOnlyFs) OpenRoot(name string) (FsCloser, error) {
+	opener, ok := r.source.(RootOpener)
+	if !ok {
+		return nil, &os.PathError{Op: "openroot", Path: name, Err: ErrRootUnsupported}
+	}
+	sub, err := opener.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	return &readOnlyFsCloser{
+		ReadOnlyFs: &ReadOnlyFs{source: sub},
+		closer:     sub,
+	}, nil
+}
+
+type readOnlyFsCloser struct {
+	*ReadOnlyFs
+	closer io.Closer
+}
+
+func (r *readOnlyFsCloser) Close() error {
+	return r.closer.Close()
 }
 
 func (r *ReadOnlyFs) ReadDir(name string) ([]os.FileInfo, error) {

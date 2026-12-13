@@ -33,17 +33,12 @@ func (u *CopyOnWriteFs) isBaseFile(name string) (bool, error) {
 	}
 	_, err := u.base.Stat(name)
 	if err != nil {
-		if oerr, ok := err.(*os.PathError); ok {
-			if oerr.Err == os.ErrNotExist || oerr.Err == syscall.ENOENT ||
-				oerr.Err == syscall.ENOTDIR {
-				return false, nil
-			}
-		}
-		if err == syscall.ENOENT {
+		if u.isNotExist(err) {
 			return false, nil
 		}
+		return false, err
 	}
-	return true, err
+	return true, nil
 }
 
 func (u *CopyOnWriteFs) copyToLayer(name string) error {
@@ -152,6 +147,9 @@ func (u *CopyOnWriteFs) ReadlinkIfPossible(name string) (string, error) {
 }
 
 func (u *CopyOnWriteFs) isNotExist(err error) bool {
+	if os.IsNotExist(err) {
+		return true
+	}
 	if e, ok := err.(*os.PathError); ok {
 		err = e.Err
 	}
@@ -178,30 +176,36 @@ func (u *CopyOnWriteFs) Rename(oldname, newname string) error {
 // will be removed.
 func (u *CopyOnWriteFs) Remove(name string) error {
 	err := u.layer.Remove(name)
-	switch err {
-	case syscall.ENOENT:
-		_, err = u.base.Stat(name)
-		if err == nil {
+	if err != nil && u.isNotExist(err) {
+		_, baseErr := u.base.Stat(name)
+		if baseErr == nil {
 			return syscall.EPERM
 		}
-		return syscall.ENOENT
-	default:
+		if !u.isNotExist(baseErr) {
+			return baseErr
+		}
 		return err
 	}
+	return err
 }
 
 func (u *CopyOnWriteFs) RemoveAll(name string) error {
-	err := u.layer.RemoveAll(name)
-	switch err {
-	case syscall.ENOENT:
+	b, err := u.isBaseFile(name)
+	if err != nil {
+		return err
+	}
+	if b {
+		return syscall.EPERM
+	}
+	err = u.layer.RemoveAll(name)
+	if err != nil && u.isNotExist(err) {
 		_, err = u.base.Stat(name)
 		if err == nil {
 			return syscall.EPERM
 		}
 		return syscall.ENOENT
-	default:
-		return err
 	}
+	return err
 }
 
 func (u *CopyOnWriteFs) OpenFile(name string, flag int, perm os.FileMode) (File, error) {
@@ -212,6 +216,9 @@ func (u *CopyOnWriteFs) OpenFile(name string, flag int, perm os.FileMode) (File,
 
 	if flag&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0 {
 		if b {
+			if flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL {
+				return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrExist}
+			}
 			if err = u.copyToLayer(name); err != nil {
 				return nil, err
 			}
