@@ -16,7 +16,6 @@ package afero
 import (
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,8 +70,12 @@ func (m *MemMapFs) unRegisterWithParent(fileName string) error {
 		return err
 	}
 	parent := m.findParent(f)
-	if parent == nil {
-		log.Panic("parent of ", f.Name(), " is nil")
+	if parent == nil || !mem.GetFileInfo(parent).IsDir() {
+		// The parent is missing (for example the directory was removed
+		// while this entry was still registered) or is not a directory.
+		// There is nothing to unregister, and dereferencing it would
+		// panic, so report the entry as not found instead.
+		return ErrFileNotFound
 	}
 
 	parent.Lock()
