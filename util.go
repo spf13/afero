@@ -17,6 +17,7 @@
 package afero
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -186,7 +187,7 @@ func FileContainsBytes(fs Fs, filename string, subslice []byte) (bool, error) {
 	}
 	defer f.Close()
 
-	return readerContainsAny(f, subslice), nil
+	return readerContainsAny(f, subslice)
 }
 
 func (a Afero) FileContainsAnyBytes(filename string, subslices [][]byte) (bool, error) {
@@ -201,13 +202,13 @@ func FileContainsAnyBytes(fs Fs, filename string, subslices [][]byte) (bool, err
 	}
 	defer f.Close()
 
-	return readerContainsAny(f, subslices...), nil
+	return readerContainsAny(f, subslices...)
 }
 
-// readerContains reports whether any of the subslices is within r.
-func readerContainsAny(r io.Reader, subslices ...[]byte) bool {
+// readerContainsAny reports whether r contains any of the subslices.
+func readerContainsAny(r io.Reader, subslices ...[]byte) (bool, error) {
 	if r == nil || len(subslices) == 0 {
-		return false
+		return false, nil
 	}
 
 	largestSlice := 0
@@ -219,40 +220,30 @@ func readerContainsAny(r io.Reader, subslices ...[]byte) bool {
 	}
 
 	if largestSlice == 0 {
-		return false
+		return false, nil
 	}
 
-	bufflen := largestSlice * 4
-	halflen := bufflen / 2
-	buff := make([]byte, bufflen)
-	var err error
-	var n, i int
-
+	windowSize := 2 * largestSlice
+	reader := bufio.NewReaderSize(r, windowSize)
 	for {
-		i++
-		if i == 1 {
-			n, err = io.ReadAtLeast(r, buff[:halflen], halflen)
-		} else {
-			if i != 2 {
-				// shift left to catch overlapping matches
-				copy(buff[:], buff[halflen:])
-			}
-			n, err = io.ReadAtLeast(r, buff[halflen:], halflen)
-		}
-
-		if n > 0 {
+		window, err := reader.Peek(windowSize)
+		if len(window) > 0 {
 			for _, sl := range subslices {
-				if bytes.Contains(buff, sl) {
-					return true
+				if bytes.Contains(window, sl) {
+					return true, nil
 				}
 			}
 		}
-
-		if err != nil {
-			break
+		if err == io.EOF {
+			return false, nil
 		}
+		if err != nil {
+			return false, err
+		}
+
+		// Keep enough of the buffered window to find matches that span two reads.
+		_, _ = reader.Discard(len(window) - largestSlice + 1)
 	}
-	return false
 }
 
 func (a Afero) DirExists(path string) (bool, error) {
