@@ -173,6 +173,7 @@ func TestReaderContains(t *testing.T) {
 		{"abc", [][]byte{[]byte("b")}, true},
 		{"abcdefg", [][]byte{[]byte("efg")}, true},
 		{"abc", [][]byte{[]byte("d")}, false},
+		{"c", [][]byte{make([]byte, 6)}, false}, // Ignore zero padding after a short read.
 		{"abc", [][]byte{[]byte("d"), []byte("e")}, false},
 		{"abc", [][]byte{[]byte("d"), []byte("a")}, true},
 		{"abc", [][]byte{[]byte("b"), []byte("e")}, true},
