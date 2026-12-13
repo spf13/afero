@@ -55,15 +55,18 @@ func (m *MemMapFs) getData() map[string]*mem.FileData {
 func (*MemMapFs) Name() string { return "MemMapFS" }
 
 func (m *MemMapFs) Create(name string) (File, error) {
-	openName := fileName(name)
-	name = normalizePath(name)
+	path := normalizePath(name)
 	m.mu.Lock()
-	file := mem.CreateFile(name)
+	defer m.mu.Unlock()
+	data := m.getData()
+	if existing, ok := data[path]; ok && mem.GetFileInfo(existing).IsDir() {
+		return nil, &os.PathError{Op: "open", Path: name, Err: syscall.EISDIR}
+	}
+	file := mem.CreateFile(path)
 	mem.SetMode(file, 0o666)
-	m.getData()[name] = file
+	data[path] = file
 	m.registerWithParent(file, 0)
-	m.mu.Unlock()
-	return newFileHandle(file, openName, false), nil
+	return newFileHandle(file, fileName(name), false), nil
 }
 
 func (m *MemMapFs) unRegisterWithParent(fileName string) error {
@@ -289,9 +292,9 @@ func (m *MemMapFs) OpenFile(name string, flag int, perm os.FileMode) (File, erro
 	if err != nil {
 		return nil, err
 	}
-	if flag&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_TRUNC) != 0 &&
+	if flag&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_TRUNC|os.O_CREATE) != 0 &&
 		mem.GetFileInfo(file.(*mem.File).Data()).IsDir() {
-		file.Close()
+		// Closing the writable memory handle would update the directory's modtime.
 		return nil, &os.PathError{Op: "open", Path: name, Err: syscall.EISDIR}
 	}
 	if flag == os.O_RDONLY {
