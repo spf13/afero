@@ -22,6 +22,53 @@ import (
 //go:embed internal/common
 var testEmbedFS embed.FS
 
+type partialReadFS struct {
+	Fs
+}
+
+func (f partialReadFS) Open(name string) (File, error) {
+	file, err := f.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return partialReadFile{File: file}, nil
+}
+
+type partialReadFile struct {
+	File
+}
+
+func (f partialReadFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	if err != nil {
+		return n, err
+	}
+	return n, io.ErrUnexpectedEOF
+}
+
+func TestIOFSReadFilePreservesPartialData(t *testing.T) {
+	t.Parallel()
+
+	const (
+		name = "partial.txt"
+		want = "file prefix"
+	)
+	mem := NewMemMapFs()
+	if err := WriteFile(mem, name, []byte(want), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fs.ReadFile(NewIOFS(partialReadFS{Fs: mem}), name)
+	var pathErr *fs.PathError
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.As(err, &pathErr) ||
+		pathErr.Op != "readfile" || pathErr.Path != name {
+		t.Errorf("ReadFile error = %v, want readfile PathError wrapping unexpected EOF", err)
+	}
+	if string(got) != want {
+		t.Errorf("ReadFile data = %q, want %q", got, want)
+	}
+}
+
 func TestIOFS(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		// TODO(bep): some of the "bad path" tests in fstest.TestFS fail on Windows
