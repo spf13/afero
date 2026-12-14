@@ -100,7 +100,16 @@ func (f *UnionFile) Write(s []byte) (n int, err error) {
 		n, err = f.Layer.Write(s)
 		if err == nil &&
 			f.Base != nil { // hmm, do we have fixed size files where a write may hit the EOF mark?
-			_, err = f.Base.Write(s)
+			// Mirror only the bytes the layer actually accepted. If the base
+			// takes fewer bytes than that, the layers would diverge: report a
+			// short write instead of pretending both layers are in sync.
+			bn, berr := f.Base.Write(s[:n])
+			if berr != nil {
+				return n, berr
+			}
+			if bn != n {
+				return n, io.ErrShortWrite
+			}
 		}
 		return n, err
 	}
@@ -114,7 +123,13 @@ func (f *UnionFile) WriteAt(s []byte, o int64) (n int, err error) {
 	if f.Layer != nil {
 		n, err = f.Layer.WriteAt(s, o)
 		if err == nil && f.Base != nil {
-			_, err = f.Base.WriteAt(s, o)
+			bn, berr := f.Base.WriteAt(s[:n], o)
+			if berr != nil {
+				return n, berr
+			}
+			if bn != n {
+				return n, io.ErrShortWrite
+			}
 		}
 		return n, err
 	}
@@ -264,7 +279,13 @@ func (f *UnionFile) WriteString(s string) (n int, err error) {
 	if f.Layer != nil {
 		n, err = f.Layer.WriteString(s)
 		if err == nil && f.Base != nil {
-			_, err = f.Base.WriteString(s)
+			bn, berr := f.Base.WriteString(s[:n])
+			if berr != nil {
+				return n, berr
+			}
+			if bn != n {
+				return n, io.ErrShortWrite
+			}
 		}
 		return n, err
 	}
