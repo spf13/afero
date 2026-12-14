@@ -459,3 +459,24 @@ func TestGlob(t *testing.T) {
 		}
 	}
 }
+
+func TestStatAfterCloseReturnsError(t *testing.T) {
+	f, err := afs.Open("/testFile")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Stat after Close panicked: %v", r)
+		}
+	}()
+
+	if _, err := f.Stat(); !errors.Is(err, afero.ErrFileClosed) {
+		t.Fatalf("Stat after Close: got %v, want afero.ErrFileClosed", err)
+	}
+}
