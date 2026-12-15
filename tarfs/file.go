@@ -3,6 +3,7 @@ package tarfs
 import (
 	"archive/tar"
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,6 +17,8 @@ type File struct {
 	data   *bytes.Reader
 	closed bool
 	fs     *Fs
+
+	remainingNames []string
 }
 
 func (f *File) Close() error {
@@ -27,6 +30,7 @@ func (f *File) Close() error {
 	f.h = nil
 	f.data = nil
 	f.fs = nil
+	f.remainingNames = nil
 
 	return nil
 }
@@ -81,9 +85,11 @@ func (f *File) getDirectoryNames() ([]string, error) {
 		return nil, &os.PathError{Op: "readdir", Path: f.Name(), Err: syscall.ENOENT}
 	}
 
-	var names []string
+	names := make([]string, 0, len(d))
 	for n := range d {
-		names = append(names, n)
+		if n != "" {
+			names = append(names, n)
+		}
 	}
 	sort.Strings(names)
 
@@ -99,24 +105,26 @@ func (f *File) Readdir(count int) ([]os.FileInfo, error) {
 		return nil, syscall.ENOTDIR
 	}
 
-	names, err := f.getDirectoryNames()
-	if err != nil {
-		return nil, err
+	if f.remainingNames == nil {
+		names, err := f.getDirectoryNames()
+		if err != nil {
+			return nil, err
+		}
+		f.remainingNames = names
+	}
+	if count > 0 && len(f.remainingNames) == 0 {
+		return nil, io.EOF
+	}
+	if count <= 0 || count > len(f.remainingNames) {
+		count = len(f.remainingNames)
 	}
 
 	d := f.fs.files[f.Name()]
 	var fi []os.FileInfo
-	for _, n := range names {
-		if n == "" {
-			continue
-		}
-
-		f := d[n]
-		fi = append(fi, f.h.FileInfo())
-		if count > 0 && len(fi) >= count {
-			break
-		}
+	for _, name := range f.remainingNames[:count] {
+		fi = append(fi, d[name].h.FileInfo())
 	}
+	f.remainingNames = f.remainingNames[count:]
 
 	return fi, nil
 }
