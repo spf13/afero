@@ -358,33 +358,30 @@ func (m *MemMapFs) Rename(oldname, newname string) error {
 		return nil
 	}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if _, ok := m.getData()[oldname]; ok {
-		m.mu.RUnlock()
-		m.mu.Lock()
-		err := m.unRegisterWithParent(oldname)
-		if err != nil {
-			return err
-		}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-		fileData := m.getData()[oldname]
-		mem.ChangeFileName(fileData, newname)
-		m.getData()[newname] = fileData
-
-		err = m.renameDescendants(oldname, newname)
-		if err != nil {
-			return err
-		}
-
-		delete(m.getData(), oldname)
-
-		m.registerWithParent(fileData, 0)
-		m.mu.Unlock()
-		m.mu.RLock()
-	} else {
+	fileData, ok := m.getData()[oldname]
+	if !ok {
 		return &os.PathError{Op: "rename", Path: oldname, Err: ErrFileNotFound}
 	}
+
+	err := m.unRegisterWithParent(oldname)
+	if err != nil {
+		return err
+	}
+
+	mem.ChangeFileName(fileData, newname)
+	m.getData()[newname] = fileData
+
+	err = m.renameDescendants(oldname, newname)
+	if err != nil {
+		return err
+	}
+
+	delete(m.getData(), oldname)
+
+	m.registerWithParent(fileData, 0)
 	return nil
 }
 

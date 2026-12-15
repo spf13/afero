@@ -16,13 +16,42 @@ type RegexpFs struct {
 	source Fs
 }
 
+var _ syscall.Conn = (*regexpFileConn)(nil)
+
 func NewRegexpFs(source Fs, re *regexp.Regexp) Fs {
 	return &RegexpFs{source: source, re: re}
+}
+
+// Unwrap returns the underlying filesystem.
+func (r *RegexpFs) Unwrap() Fs {
+	return r.source
 }
 
 type RegexpFile struct {
 	f  File
 	re *regexp.Regexp
+}
+
+// Unwrap returns the underlying File.
+func (f *RegexpFile) Unwrap() File {
+	return f.f
+}
+
+type regexpFileConn struct {
+	*RegexpFile
+	conn syscall.Conn
+}
+
+func (f *regexpFileConn) SyscallConn() (syscall.RawConn, error) {
+	return f.conn.SyscallConn()
+}
+
+func wrapRegexpFile(f File, re *regexp.Regexp) File {
+	rf := &RegexpFile{f: f, re: re}
+	if sc, ok := f.(syscall.Conn); ok {
+		return &regexpFileConn{RegexpFile: rf, conn: sc}
+	}
+	return rf
 }
 
 func (r *RegexpFs) matchesName(name string) error {
@@ -142,7 +171,7 @@ func (r *RegexpFs) Open(name string) (File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &RegexpFile{f: f, re: r.re}, nil
+	return wrapRegexpFile(f, r.re), nil
 }
 
 func (r *RegexpFs) Mkdir(n string, p os.FileMode) error {
