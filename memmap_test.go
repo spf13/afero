@@ -1289,3 +1289,35 @@ func TestMemMapFsRenameConcurrentSameSource(t *testing.T) {
 		}
 	}
 }
+
+func TestMemMapFsRemoveNonEmptyDirectory(t *testing.T) {
+	fs := NewMemMapFs()
+	if err := WriteFile(fs, "d/x", []byte("secret"), 0o644); err != nil {
+		t.Fatal("WriteFile:", err)
+	}
+
+	// Removing a directory that still holds files must fail, as it does on a real
+	// filesystem, and must leave the directory and its contents intact.
+	if err := fs.Remove("d"); err == nil {
+		t.Fatal("Remove of a non-empty directory returned nil, want an error")
+	}
+
+	if _, err := fs.Stat("d"); err != nil {
+		t.Errorf("Stat(d) after failed Remove: %v", err)
+	}
+	got, err := ReadFile(fs, "d/x")
+	if err != nil {
+		t.Errorf("ReadFile(d/x) after failed Remove: %v", err)
+	}
+	if string(got) != "secret" {
+		t.Errorf("d/x = %q, want %q", got, "secret")
+	}
+
+	// An empty directory can still be removed.
+	if err := fs.Mkdir("e", 0o755); err != nil {
+		t.Fatal("Mkdir:", err)
+	}
+	if err := fs.Remove("e"); err != nil {
+		t.Errorf("Remove of an empty directory: %v", err)
+	}
+}

@@ -16,6 +16,7 @@ package afero
 import (
 	"fmt"
 	"io"
+	"syscall"
 	"log"
 	"os"
 	"path/filepath"
@@ -318,6 +319,13 @@ func (m *MemMapFs) Remove(name string) error {
 	defer m.mu.Unlock()
 
 	if _, ok := m.getData()[name]; ok {
+		// A directory that still has children cannot be removed. Without this the
+		// directory entry disappeared while its files stayed readable by path and
+		// invisible to Walk, so a caller that treated a nil error as "deleted"
+		// kept the data.
+		if len(m.findDescendants(name)) > 0 {
+			return &os.PathError{Op: "remove", Path: name, Err: syscall.ENOTEMPTY}
+		}
 		err := m.unRegisterWithParent(name)
 		if err != nil {
 			return &os.PathError{Op: "remove", Path: name, Err: err}
