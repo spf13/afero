@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -70,9 +71,9 @@ func TestMain(m *testing.M) {
 	ctx := context.Background()
 	var err error
 
-	// in order to respect deferring
+	// Read the final status after the cleanup and recovery defers run.
 	var exitCode int
-	defer os.Exit(exitCode)
+	defer func() { os.Exit(exitCode) }()
 
 	defer func() {
 		err := recover()
@@ -128,6 +129,28 @@ func TestMain(m *testing.M) {
 	// gcsAfs = &Afero{Fs: &GcsFs{gcsfs.NewGcsFs(ctx, client)}}
 
 	exitCode = m.Run()
+}
+
+func TestMainReportsSetupFailure(t *testing.T) {
+	credential := filepath.Join(t.TempDir(), "invalid-credential.json")
+	if err := os.WriteFile(credential, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	testBinary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The child runs TestMain but no tests. Only its synthetic invalid
+	// credential is used, so setup must fail before any client is created.
+	cmd := exec.Command(testBinary, "-test.run=^$")
+	cmd.Env = append(os.Environ(), "GOOGLE_APPLICATION_CREDENTIALS="+credential)
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("expected TestMain setup failure (exit 2), got %v: %s", err, out)
+	}
 }
 
 func createFiles(t *testing.T) {
