@@ -16,6 +16,7 @@ package afero
 import (
 	"fmt"
 	"io"
+	"syscall"
 	"log"
 	"os"
 	"path/filepath"
@@ -57,12 +58,30 @@ func (m *MemMapFs) Create(name string) (File, error) {
 	openName := fileName(name)
 	name = normalizePath(name)
 	m.mu.Lock()
+	if m.parentIsNotDir(name) {
+		m.mu.Unlock()
+		return nil, &os.PathError{Op: "open", Path: openName, Err: syscall.ENOTDIR}
+	}
 	file := mem.CreateFile(name)
 	mem.SetMode(file, 0o666)
 	m.getData()[name] = file
 	m.registerWithParent(file, 0)
 	m.mu.Unlock()
 	return newFileHandle(file, openName, false), nil
+}
+
+// parentIsNotDir reports whether the nearest existing ancestor of the rooted
+// path is something other than a directory. MemMapFs creates missing parent
+// directories for a write, but a parent that exists as a regular file cannot
+// hold children; without this check the file was turned into a directory and
+// lost its content. Callers must hold m.mu.
+func (m *MemMapFs) parentIsNotDir(name string) bool {
+	for dir := filepath.Dir(name); dir != FilePathSeparator && dir != "." && dir != ""; dir = filepath.Dir(dir) {
+		if f, err := m.lockfreeOpen(dir); err == nil {
+			return !mem.GetFileInfo(f).IsDir()
+		}
+	}
+	return false
 }
 
 func (m *MemMapFs) unRegisterWithParent(fileName string) error {
@@ -173,6 +192,10 @@ func (m *MemMapFs) Mkdir(name string, perm os.FileMode) error {
 		m.mu.Unlock()
 		return &os.PathError{Op: "mkdir", Path: name, Err: ErrFileExists}
 	}
+	if m.parentIsNotDir(name) {
+		m.mu.Unlock()
+		return &os.PathError{Op: "mkdir", Path: name, Err: syscall.ENOTDIR}
+	}
 	item := mem.CreateDir(name)
 	mem.SetMode(item, os.ModeDir|perm)
 	m.getData()[name] = item
@@ -186,6 +209,10 @@ func (m *MemMapFs) MkdirAll(path string, perm os.FileMode) error {
 	err := m.Mkdir(path, perm)
 	if err != nil {
 		if err.(*os.PathError).Err == ErrFileExists {
+			// The path is already taken. That is only fine when it is a directory.
+			if f, ferr := m.open(path); ferr == nil && !mem.GetFileInfo(f).IsDir() {
+				return &os.PathError{Op: "mkdir", Path: path, Err: syscall.ENOTDIR}
+			}
 			return nil
 		}
 		return err
@@ -318,6 +345,13 @@ func (m *MemMapFs) Remove(name string) error {
 	defer m.mu.Unlock()
 
 	if _, ok := m.getData()[name]; ok {
+		// A directory that still has children cannot be removed. Without this the
+		// directory entry disappeared while its files stayed readable by path and
+		// invisible to Walk, so a caller that treated a nil error as "deleted"
+		// kept the data.
+		if len(m.findDescendants(name)) > 0 {
+			return &os.PathError{Op: "remove", Path: name, Err: syscall.ENOTEMPTY}
+		}
 		err := m.unRegisterWithParent(name)
 		if err != nil {
 			return &os.PathError{Op: "remove", Path: name, Err: err}
@@ -364,6 +398,10 @@ func (m *MemMapFs) Rename(oldname, newname string) error {
 	fileData, ok := m.getData()[oldname]
 	if !ok {
 		return &os.PathError{Op: "rename", Path: oldname, Err: ErrFileNotFound}
+	}
+
+	if m.parentIsNotDir(newname) {
+		return &os.PathError{Op: "rename", Path: newname, Err: syscall.ENOTDIR}
 	}
 
 	err := m.unRegisterWithParent(oldname)
