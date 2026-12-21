@@ -13,6 +13,7 @@ package gcsfs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -23,6 +24,10 @@ import (
 	"github.com/spf13/afero"
 	"github.com/spf13/afero/gcsfs/internal/stiface"
 )
+
+// errMockObjectNotExist is the error the real client returns for a missing
+// object: storage.ErrObjectNotExist wrapped together with the API error.
+var errMockObjectNotExist = fmt.Errorf("%w: googleapi: Error 404: Not Found, notFound", storage.ErrObjectNotExist)
 
 // sets filesystem separators to the one, expected (and hard-coded) in the tests
 func normSeparators(s string) string {
@@ -147,7 +152,7 @@ func (o *objectMock) Attrs(_ context.Context) (*storage.ObjectAttrs, error) {
 		pathError, ok := err.(*os.PathError)
 		if ok {
 			if pathError.Err == os.ErrNotExist {
-				return nil, storage.ErrObjectNotExist
+				return nil, errMockObjectNotExist
 			}
 		}
 
@@ -162,7 +167,7 @@ func (o *objectMock) Attrs(_ context.Context) (*storage.ObjectAttrs, error) {
 
 	if info.IsDir() {
 		// we have to mock it here, because of FileInfo logic
-		return nil, storage.ErrObjectNotExist
+		return nil, errMockObjectNotExist
 	}
 
 	return res, nil
