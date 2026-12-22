@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/afero/mem"
@@ -318,6 +319,17 @@ func (m *MemMapFs) Remove(name string) error {
 	defer m.mu.Unlock()
 
 	if _, ok := m.getData()[name]; ok {
+		// Like os.Remove, refuse to remove a non-empty directory.
+		// Removing only the directory entry would orphan its contents.
+		prefix := name
+		if prefix != FilePathSeparator {
+			prefix += FilePathSeparator
+		}
+		for p := range m.getData() {
+			if p != name && strings.HasPrefix(p, prefix) {
+				return &os.PathError{Op: "remove", Path: name, Err: syscall.ENOTEMPTY}
+			}
+		}
 		err := m.unRegisterWithParent(name)
 		if err != nil {
 			return &os.PathError{Op: "remove", Path: name, Err: err}

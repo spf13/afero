@@ -1289,3 +1289,36 @@ func TestMemMapFsRenameConcurrentSameSource(t *testing.T) {
 		}
 	}
 }
+
+func TestMemMapFsRemoveNonEmptyDir(t *testing.T) {
+	fs := NewMemMapFs()
+	if err := fs.MkdirAll("/dirname/sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(fs, "/dirname/file", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fs.Remove("/dirname"); err == nil {
+		t.Error("Remove of non-empty directory should return an error")
+	}
+	// The directory and its contents must be untouched.
+	if _, err := fs.Stat("/dirname/file"); err != nil {
+		t.Errorf("file should still exist after failed Remove: %v", err)
+	}
+	if _, err := fs.Stat("/dirname/sub"); err != nil {
+		t.Errorf("subdirectory should still exist after failed Remove: %v", err)
+	}
+
+	// Removing an empty directory still works.
+	if err := fs.Remove("/dirname/sub"); err != nil {
+		t.Errorf("Remove of empty directory failed: %v", err)
+	}
+	// And RemoveAll still removes the whole tree.
+	if err := fs.RemoveAll("/dirname"); err != nil {
+		t.Errorf("RemoveAll failed: %v", err)
+	}
+	if _, err := fs.Stat("/dirname/file"); err == nil {
+		t.Error("file should be gone after RemoveAll")
+	}
+}
