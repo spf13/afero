@@ -133,3 +133,27 @@ func TestRegexpFsOpenFileStatError(t *testing.T) {
 		})
 	}
 }
+
+func TestRegexpFileReaddirNilRegexp(t *testing.T) {
+	source := NewMemMapFs()
+	if err := source.Mkdir("dir", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(source, "dir/file.txt", []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dir, err := NewRegexpFs(source, nil).Open("dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+
+	entries, err := dir.Readdir(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "file.txt" {
+		t.Fatalf("Readdir entries = %v, want file.txt", entries)
+	}
+}

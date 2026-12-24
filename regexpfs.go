@@ -224,7 +224,7 @@ func (f *RegexpFile) Readdir(c int) (fi []os.FileInfo, err error) {
 		return nil, err
 	}
 	for _, i := range rfi {
-		if i.IsDir() || f.re.MatchString(i.Name()) {
+		if f.re == nil || i.IsDir() || f.re.MatchString(i.Name()) {
 			fi = append(fi, i)
 		}
 	}
