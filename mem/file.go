@@ -180,6 +180,10 @@ func (f *File) Readdir(count int) (res []os.FileInfo, err error) {
 	var outLength int64
 
 	f.fileData.Lock()
+	if f.closed {
+		f.fileData.Unlock()
+		return nil, ErrFileClosed
+	}
 	if f.dirBuf == nil {
 		f.dirBuf = f.fileData.memDir.Files()
 	}

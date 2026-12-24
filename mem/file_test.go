@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+func TestClosedDirectoryReads(t *testing.T) {
+	f := NewReadOnlyFileHandle(CreateDir("dir"))
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Readdir(-1); err != ErrFileClosed {
+		t.Errorf("Readdir: got %v, want ErrFileClosed", err)
+	}
+	if _, err := f.Readdirnames(1); err != ErrFileClosed {
+		t.Errorf("Readdirnames: got %v, want ErrFileClosed", err)
+	}
+	if _, err := f.ReadDir(0); err != ErrFileClosed {
+		t.Errorf("ReadDir: got %v, want ErrFileClosed", err)
+	}
+}
+
 func TestFileDataNameRace(t *testing.T) {
 	t.Parallel()
 	const someName = "someName"
