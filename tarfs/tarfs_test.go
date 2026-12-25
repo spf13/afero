@@ -375,17 +375,8 @@ func TestReaddir(t *testing.T) {
 		}
 
 		fi, err = dir.Readdir(1)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		names = []string{}
-		for _, f := range fi {
-			names = append(names, f.Name())
-		}
-
-		if !reflect.DeepEqual(names, d.children[0:1]) {
-			t.Errorf("%v: children, got '%v', expected '%v'", d.name, names, d.children[0:1])
+		if len(fi) != 0 || !errors.Is(err, io.EOF) {
+			t.Errorf("%v: Readdir(1) = %v, %v; want no entries and EOF", d.name, fi, err)
 		}
 	}
 
@@ -397,6 +388,46 @@ func TestReaddir(t *testing.T) {
 	_, err = dir.Readdir(-1)
 	if err != syscall.ENOTDIR {
 		t.Fatal("Expected error")
+	}
+}
+
+func TestReaddirAdvancesAcrossMethods(t *testing.T) {
+	dir, err := afs.Open("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+
+	first, err := dir.Readdir(1)
+	if err != nil || len(first) != 1 || first[0].Name() != "sub" {
+		t.Errorf("first Readdir(1) = %v, %v; want sub, nil", first, err)
+	}
+	names, err := dir.Readdirnames(1)
+	if err != nil || !reflect.DeepEqual(names, []string{"testDir1"}) {
+		t.Errorf("Readdirnames(1) = %v, %v; want [testDir1], nil", names, err)
+	}
+	rest, err := dir.Readdir(0)
+	if err != nil || len(rest) != 1 || rest[0].Name() != "testFile" {
+		t.Errorf("Readdir(0) = %v, %v; want testFile, nil", rest, err)
+	}
+	if names, err := dir.Readdirnames(1); len(names) != 0 || !errors.Is(err, io.EOF) {
+		t.Errorf("final Readdirnames(1) = %v, %v; want no names and EOF", names, err)
+	}
+}
+
+func TestReaddirReturnsFinalPartialPage(t *testing.T) {
+	dir, err := afs.Open("/sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+
+	names, err := dir.Readdirnames(2)
+	if err != nil || !reflect.DeepEqual(names, []string{"testDir2"}) {
+		t.Errorf("Readdirnames(2) = %v, %v; want [testDir2], nil", names, err)
+	}
+	if rest, err := dir.Readdir(0); len(rest) != 0 || err != nil {
+		t.Errorf("Readdir(0) = %v, %v; want no entries and nil", rest, err)
 	}
 }
 
@@ -417,12 +448,8 @@ func TestReaddirnames(t *testing.T) {
 		}
 
 		names, err = dir.Readdirnames(1)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !reflect.DeepEqual(names, d.children[0:1]) {
-			t.Errorf("%v: children, got '%v', expected '%v'", d.name, names, d.children[0:1])
+		if len(names) != 0 || !errors.Is(err, io.EOF) {
+			t.Errorf("%v: Readdirnames(1) = %v, %v; want no names and EOF", d.name, names, err)
 		}
 	}
 
