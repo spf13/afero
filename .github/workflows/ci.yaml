@@ -36,9 +36,21 @@ jobs:
         run: go test -race -v ./...
         working-directory: ./sftpfs
 
-  build-wasip:
-    name: Build (wasip1/wasm)
+  build-cross:
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        include:
+          - goos: wasip1
+            goarch: wasm
+          - goos: plan9
+            goarch: amd64
+          - goos: plan9
+            goarch: '386'
+          - goos: plan9
+            goarch: arm
 
     steps:
       - name: Checkout repository
@@ -52,8 +64,8 @@ jobs:
       - name: Build
         run: go build ./...
         env:
-          GOOS: wasip1
-          GOARCH: wasm
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
 
   lint:
     name: Lint

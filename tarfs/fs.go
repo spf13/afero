@@ -105,11 +105,11 @@ func (fs *Fs) Open(name string) (afero.File, error) {
 
 func (fs *Fs) Name() string { return "tarfs" }
 
-func (fs *Fs) Create(name string) (afero.File, error) { return nil, syscall.EROFS }
+func (fs *Fs) Create(name string) (afero.File, error) { return nil, errReadOnly }
 
-func (fs *Fs) Mkdir(name string, perm os.FileMode) error { return syscall.EROFS }
+func (fs *Fs) Mkdir(name string, perm os.FileMode) error { return errReadOnly }
 
-func (fs *Fs) MkdirAll(path string, perm os.FileMode) error { return syscall.EROFS }
+func (fs *Fs) MkdirAll(path string, perm os.FileMode) error { return errReadOnly }
 
 func (fs *Fs) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
 	if flag != os.O_RDONLY {
@@ -119,11 +119,11 @@ func (fs *Fs) OpenFile(name string, flag int, perm os.FileMode) (afero.File, err
 	return fs.Open(name)
 }
 
-func (fs *Fs) Remove(name string) error { return syscall.EROFS }
+func (fs *Fs) Remove(name string) error { return errReadOnly }
 
-func (fs *Fs) RemoveAll(path string) error { return syscall.EROFS }
+func (fs *Fs) RemoveAll(path string) error { return errReadOnly }
 
-func (fs *Fs) Rename(oldname string, newname string) error { return syscall.EROFS }
+func (fs *Fs) Rename(oldname string, newname string) error { return errReadOnly }
 
 func (fs *Fs) Stat(name string) (os.FileInfo, error) {
 	d, f := splitpath(name)
@@ -139,8 +139,8 @@ func (fs *Fs) Stat(name string) (os.FileInfo, error) {
 	return file.h.FileInfo(), nil
 }
 
-func (fs *Fs) Chmod(name string, mode os.FileMode) error { return syscall.EROFS }
+func (fs *Fs) Chmod(name string, mode os.FileMode) error { return errReadOnly }
 
-func (fs *Fs) Chown(name string, uid, gid int) error { return syscall.EROFS }
+func (fs *Fs) Chown(name string, uid, gid int) error { return errReadOnly }
 
-func (fs *Fs) Chtimes(name string, atime time.Time, mtime time.Time) error { return syscall.EROFS }
+func (fs *Fs) Chtimes(name string, atime time.Time, mtime time.Time) error { return errReadOnly }
