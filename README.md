@@ -518,6 +518,7 @@ To contribute:
 | **[Afero](https://afero.spf13.com)** | Composable, writable filesystem abstraction — this repository |
 | **[FileFlow](https://fileflow.spf13.com)** | Safe file moves, copies, and renames across filesystems and untrusted paths |
 | **[Pathologize](https://pathologize.spf13.com)** | Turns untrusted path segments into safe filenames |
+| **[Molt](https://molt.spf13.com)** | Signed self-updates for Go programs |
 
 ## License
 
