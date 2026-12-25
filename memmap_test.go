@@ -1289,3 +1289,103 @@ func TestMemMapFsRenameConcurrentSameSource(t *testing.T) {
 		}
 	}
 }
+
+func TestMemMapFsRemoveNonEmptyDirectory(t *testing.T) {
+	fs := NewMemMapFs()
+	if err := WriteFile(fs, "d/x", []byte("secret"), 0o644); err != nil {
+		t.Fatal("WriteFile:", err)
+	}
+
+	// Removing a directory that still holds files must fail, as it does on a real
+	// filesystem, and must leave the directory and its contents intact.
+	if err := fs.Remove("d"); err == nil {
+		t.Fatal("Remove of a non-empty directory returned nil, want an error")
+	}
+
+	if _, err := fs.Stat("d"); err != nil {
+		t.Errorf("Stat(d) after failed Remove: %v", err)
+	}
+	got, err := ReadFile(fs, "d/x")
+	if err != nil {
+		t.Errorf("ReadFile(d/x) after failed Remove: %v", err)
+	}
+	if string(got) != "secret" {
+		t.Errorf("d/x = %q, want %q", got, "secret")
+	}
+
+	// An empty directory can still be removed.
+	if err := fs.Mkdir("e", 0o755); err != nil {
+		t.Fatal("Mkdir:", err)
+	}
+	if err := fs.Remove("e"); err != nil {
+		t.Errorf("Remove of an empty directory: %v", err)
+	}
+}
+
+func TestMemMapFsRejectsPathUnderRegularFile(t *testing.T) {
+	fs := NewMemMapFs()
+	if err := WriteFile(fs, "a", []byte("original bytes"), 0o644); err != nil {
+		t.Fatal("WriteFile:", err)
+	}
+
+	if err := WriteFile(fs, "a/b", []byte("B"), 0o644); err == nil {
+		t.Error("WriteFile under a regular file returned nil, want an error")
+	}
+	if err := fs.Mkdir("a/c", 0o755); err == nil {
+		t.Error("Mkdir under a regular file returned nil, want an error")
+	}
+	if err := fs.MkdirAll("a/d/e", 0o755); err == nil {
+		t.Error("MkdirAll under a regular file returned nil, want an error")
+	}
+	if err := fs.Rename("a", "a/f"); err == nil {
+		t.Error("Rename into a regular file returned nil, want an error")
+	}
+
+	// The file must still be a file, with its content intact.
+	info, err := fs.Stat("a")
+	if err != nil {
+		t.Fatal("Stat:", err)
+	}
+	if info.IsDir() {
+		t.Error("regular file a was turned into a directory")
+	}
+	got, err := ReadFile(fs, "a")
+	if err != nil {
+		t.Fatal("ReadFile:", err)
+	}
+	if string(got) != "original bytes" {
+		t.Errorf("a = %q, want %q", got, "original bytes")
+	}
+}
+
+func TestMemMapFsStillCreatesUnderMissingDirectories(t *testing.T) {
+	// MemMapFs creates missing parent directories for a write; that convenience is
+	// relied on (MkdirAll above builds on it), so it must keep working.
+	fs := NewMemMapFs()
+	if err := WriteFile(fs, "nodir/a", []byte("A"), 0o644); err != nil {
+		t.Fatalf("WriteFile into a missing directory: %v", err)
+	}
+	if got, err := ReadFile(fs, "nodir/a"); err != nil || string(got) != "A" {
+		t.Errorf("nodir/a = %q, %v", got, err)
+	}
+}
+
+func TestMemMapFsMkdirAllOnRegularFile(t *testing.T) {
+	fs := NewMemMapFs()
+	if err := WriteFile(fs, "a", []byte("A"), 0o644); err != nil {
+		t.Fatal("WriteFile:", err)
+	}
+	if err := fs.MkdirAll("a", 0o755); err == nil {
+		t.Error("MkdirAll on an existing regular file returned nil, want an error")
+	}
+	// MkdirAll on an existing directory, or on a new path, still succeeds.
+	if err := fs.Mkdir("d", 0o755); err != nil {
+		t.Fatal("Mkdir:", err)
+	}
+	if err := fs.MkdirAll("d", 0o755); err != nil {
+		t.Errorf("MkdirAll on an existing directory: %v", err)
+	}
+	if err := fs.MkdirAll("x/y/z", 0o755); err != nil {
+		t.Errorf("MkdirAll on a new path: %v", err)
+	}
+}
