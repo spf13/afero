@@ -18,6 +18,7 @@ package gcsfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -170,7 +171,7 @@ func (o *GcsFile) WriteAt(b []byte, off int64) (n int, err error) {
 
 	_, err = o.resource.obj.Attrs(o.resource.ctx)
 	if err != nil {
-		if err == storage.ErrObjectNotExist {
+		if errors.Is(err, storage.ErrObjectNotExist) {
 			if o.openFlags&os.O_CREATE == 0 {
 				return 0, ErrFileNotFound
 			}

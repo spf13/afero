@@ -514,6 +514,39 @@ func TestGcsOpenFile(t *testing.T) {
 	}
 }
 
+// OpenFile with O_CREATE must create an object that does not exist yet. The
+// real client reports a missing object with an error that wraps
+// storage.ErrObjectNotExist, and the mock does the same.
+func TestGcsOpenFileCreatesMissingObject(t *testing.T) {
+	createFiles(t)
+	defer removeFiles(t)
+
+	name := filepath.Join(bucketName, "createdByOpenFile")
+	defer func() { _ = gcsAfs.Remove(name) }()
+
+	file, err := gcsAfs.OpenFile(name, os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatalf("%v: open a missing object for write: got %v, expected no error", name, err)
+	}
+
+	if _, err = file.WriteString("content"); err != nil {
+		_ = file.Close()
+		t.Fatalf("%v: write: %v", name, err)
+	}
+
+	if err = file.Close(); err != nil {
+		t.Fatalf("%v: close: %v", name, err)
+	}
+
+	got, err := gcsAfs.ReadFile(name)
+	if err != nil {
+		t.Fatalf("%v: read back: %v", name, err)
+	}
+	if string(got) != "content" {
+		t.Errorf("%v: read back %q, expected %q", name, got, "content")
+	}
+}
+
 func TestGcsFsStat(t *testing.T) {
 	createFiles(t)
 	defer removeFiles(t)
