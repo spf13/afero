@@ -133,3 +133,11 @@ func TestRegexpFsOpenFileStatError(t *testing.T) {
 		})
 	}
 }
+
+func TestRegexpFsRemoveAllMissing(t *testing.T) {
+	source := NewMemMapFs()
+	fs := NewRegexpFs(source, regexp.MustCompile(`\.yaml$`))
+	if err := fs.RemoveAll("missing"); err != nil {
+		t.Errorf("RemoveAll on missing path: got %v, want nil", err)
+	}
+}

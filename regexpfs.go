@@ -127,6 +127,9 @@ func (r *RegexpFs) Rename(oldname, newname string) error {
 func (r *RegexpFs) RemoveAll(p string) error {
 	dir, err := IsDir(r.source, p)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return r.source.RemoveAll(p)
+		}
 		return err
 	}
 	if !dir {
