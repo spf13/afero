@@ -148,6 +148,7 @@ func TestCreate(t *testing.T) {
 			f.Close()
 			continue
 		}
+		checkSize(t, f, 0)
 		secondContent := "second create"
 		io.WriteString(f, secondContent)
 		f.Close()
