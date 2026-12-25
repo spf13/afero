@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/afero/mem"
@@ -57,6 +58,21 @@ func (m *MemMapFs) Create(name string) (File, error) {
 	openName := fileName(name)
 	name = normalizePath(name)
 	m.mu.Lock()
+	if existing, ok := m.getData()[name]; ok {
+		if mem.GetFileInfo(existing).IsDir() {
+			m.mu.Unlock()
+			return nil, &os.PathError{Op: "open", Path: name, Err: syscall.EISDIR}
+		}
+		// Truncate the existing file in place instead of replacing its data,
+		// so handles that are already open keep pointing at the same file.
+		fh := newFileHandle(existing, openName, false)
+		if err := fh.Truncate(0); err != nil {
+			m.mu.Unlock()
+			return nil, err
+		}
+		m.mu.Unlock()
+		return fh, nil
+	}
 	file := mem.CreateFile(name)
 	mem.SetMode(file, 0o666)
 	m.getData()[name] = file
