@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/afero/mem"
@@ -364,6 +365,15 @@ func (m *MemMapFs) Rename(oldname, newname string) error {
 	fileData, ok := m.getData()[oldname]
 	if !ok {
 		return &os.PathError{Op: "rename", Path: oldname, Err: ErrFileNotFound}
+	}
+
+	sourcePrefix := strings.TrimSuffix(oldname, FilePathSeparator) + FilePathSeparator
+	if strings.HasPrefix(newname, sourcePrefix) {
+		err := syscall.ENOTDIR
+		if mem.GetFileInfo(fileData).IsDir() {
+			err = syscall.EINVAL
+		}
+		return &os.PathError{Op: "rename", Path: oldname, Err: err}
 	}
 
 	err := m.unRegisterWithParent(oldname)
