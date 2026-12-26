@@ -87,6 +87,43 @@ func TestRegexpFsOpenFile(t *testing.T) {
 	}
 }
 
+func TestRegexpFsOpenFileFiltersDirectoryEntries(t *testing.T) {
+	source := NewMemMapFs()
+	if err := source.Mkdir("dir", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"allowed.txt", "secret.key"} {
+		if err := WriteFile(source, "dir/"+name, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filtered := NewRegexpFs(source, regexp.MustCompile(`\.txt$`))
+
+	for _, tt := range []struct {
+		name string
+		open func() (File, error)
+	}{
+		{name: "Open", open: func() (File, error) { return filtered.Open("dir") }},
+		{name: "OpenFile", open: func() (File, error) { return filtered.OpenFile("dir", os.O_RDONLY, 0) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, err := tt.open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+
+			names, err := dir.Readdirnames(-1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(names) != 1 || names[0] != "allowed.txt" {
+				t.Fatalf("Readdirnames = %v, want only allowed.txt", names)
+			}
+		})
+	}
+}
+
 func TestRegexpFsOpenFileMissingParent(t *testing.T) {
 	source := NewOsFs()
 	filter := NewRegexpFs(source, regexp.MustCompile(`\.yaml$`))
