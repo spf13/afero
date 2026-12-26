@@ -265,7 +265,7 @@ func DirExists(fs Fs, path string) (bool, error) {
 	if err == nil && fi.IsDir() {
 		return true, nil
 	}
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	return false, err
@@ -322,7 +322,7 @@ func Exists(fs Fs, path string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	return false, err
