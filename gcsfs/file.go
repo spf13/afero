@@ -159,12 +159,16 @@ func (o *GcsFile) Write(p []byte) (n int, err error) {
 	return o.WriteAt(p, o.fhOffset)
 }
 
+func (o *GcsFile) writable() bool {
+	return o.openFlags&(os.O_WRONLY|os.O_RDWR) != 0
+}
+
 func (o *GcsFile) WriteAt(b []byte, off int64) (n int, err error) {
 	if o.closed {
 		return 0, ErrFileClosed
 	}
 
-	if o.openFlags&os.O_RDONLY != 0 {
+	if !o.writable() {
 		return 0, fmt.Errorf("file is opend as read only")
 	}
 
@@ -305,7 +309,7 @@ func (o *GcsFile) Truncate(wantedSize int64) error {
 	if o.closed {
 		return ErrFileClosed
 	}
-	if o.openFlags == os.O_RDONLY {
+	if !o.writable() {
 		return fmt.Errorf("file was opened as read only")
 	}
 	return o.resource.Truncate(wantedSize)

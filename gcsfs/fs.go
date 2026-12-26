@@ -293,7 +293,12 @@ func (fs *Fs) OpenFile(name string, flag int, fileMode os.FileMode) (*GcsFile, e
 			return nil, syscall.EPERM
 		}
 
-		_, err = file.WriteString("")
+		if file.writable() {
+			_, err = file.WriteString("")
+		} else {
+			w := file.resource.obj.NewWriter(fs.ctx)
+			err = w.Close()
+		}
 		if err != nil {
 			return nil, err
 		}
