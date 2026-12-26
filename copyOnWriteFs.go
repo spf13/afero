@@ -301,6 +301,12 @@ func (u *CopyOnWriteFs) Open(name string) (File, error) {
 
 	// If either have errors at this point something is very wrong. Return nil and the errors
 	if bErr != nil || lErr != nil {
+		if bfile != nil {
+			_ = bfile.Close()
+		}
+		if lfile != nil {
+			_ = lfile.Close()
+		}
 		return nil, fmt.Errorf("BaseErr: %v\nOverlayErr: %v", bErr, lErr)
 	}
 

@@ -239,3 +239,93 @@ func TestCopyOnWriteOpenFileExclusiveDoesNotCopyBase(t *testing.T) {
 		t.Fatalf("ReadFile(dir/new.txt) = %q, %v; want fresh, nil", got, err)
 	}
 }
+
+type closeTrackingFile struct {
+	File
+	onClose func()
+}
+
+func (f *closeTrackingFile) Close() error {
+	err := f.File.Close()
+	f.onClose()
+	return err
+}
+
+type closeTrackingFs struct {
+	Fs
+	opened int
+	closed int
+}
+
+func (f *closeTrackingFs) Open(name string) (File, error) {
+	file, err := f.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	f.opened++
+	return &closeTrackingFile{
+		File:    file,
+		onClose: func() { f.closed++ },
+	}, nil
+}
+
+type openErrorFs struct {
+	Fs
+	err error
+}
+
+func (f openErrorFs) Open(string) (File, error) {
+	return nil, f.err
+}
+
+func TestCopyOnWriteOpenClosesPeerOnError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failBase bool
+	}{
+		{name: "base open fails", failBase: true},
+		{name: "layer open fails"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := &closeTrackingFs{Fs: NewMemMapFs()}
+			layer := &closeTrackingFs{Fs: NewMemMapFs()}
+			if err := base.Mkdir("dir", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := layer.Mkdir("dir", 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			var baseFS Fs = base
+			var layerFS Fs = layer
+			if tc.failBase {
+				baseFS = openErrorFs{Fs: base, err: errors.New("base open failed")}
+			} else {
+				layerFS = openErrorFs{Fs: layer, err: errors.New("layer open failed")}
+			}
+
+			file, err := NewCopyOnWriteFs(baseFS, layerFS).Open("dir")
+			if file != nil {
+				_ = file.Close()
+				t.Fatal("Open returned a file despite a layer failure")
+			}
+			if err == nil {
+				t.Fatal("Open returned no error despite a layer failure")
+			}
+
+			wantBaseOpened, wantBaseClosed := 1, 1
+			wantLayerOpened, wantLayerClosed := 1, 1
+			if tc.failBase {
+				wantBaseOpened, wantBaseClosed = 0, 0
+			} else {
+				wantLayerOpened, wantLayerClosed = 0, 0
+			}
+			if base.opened != wantBaseOpened || base.closed != wantBaseClosed {
+				t.Errorf("base opened/closed = %d/%d, want %d/%d", base.opened, base.closed, wantBaseOpened, wantBaseClosed)
+			}
+			if layer.opened != wantLayerOpened || layer.closed != wantLayerClosed {
+				t.Errorf("layer opened/closed = %d/%d, want %d/%d", layer.opened, layer.closed, wantLayerOpened, wantLayerClosed)
+			}
+		})
+	}
+}
