@@ -18,6 +18,7 @@
 package afero
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,6 +63,38 @@ func TestDirExists(t *testing.T) {
 		if d.expected != exists {
 			t.Errorf("Test %d %q failed. Expected %t got %t", i, d.input, d.expected, exists)
 		}
+	}
+}
+
+type statErrorFs struct {
+	Fs
+	err error
+}
+
+func (f statErrorFs) Stat(string) (os.FileInfo, error) {
+	return nil, f.err
+}
+
+func TestExistenceChecksAcceptWrappedNotExist(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		check func(Fs, string) (bool, error)
+	}{
+		{"Exists", Exists},
+		{"DirExists", DirExists},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			const name = "missing"
+			missing := fmt.Errorf("wrapped: %w", &os.PathError{Op: "stat", Path: name, Err: os.ErrNotExist})
+			if got, err := tt.check(statErrorFs{err: missing}, name); got || err != nil {
+				t.Errorf("wrapped not-exist error: got %t, %v, want false, nil", got, err)
+			}
+
+			denied := fmt.Errorf("wrapped: %w", os.ErrPermission)
+			if got, err := tt.check(statErrorFs{err: denied}, name); got || !errors.Is(err, os.ErrPermission) {
+				t.Errorf("wrapped permission error: got %t, %v, want false and the permission error", got, err)
+			}
+		})
 	}
 }
 
