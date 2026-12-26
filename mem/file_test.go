@@ -3,6 +3,7 @@ package mem
 import (
 	"bytes"
 	"io"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -203,6 +204,54 @@ func TestFileDataSizeRace(t *testing.T) {
 	d.dir = true
 	if s.Size() != int64(42) {
 		t.Errorf("Failed to read correct value for dir, was %v", s.Size())
+	}
+}
+
+func TestFileReadAtLargeOffsets(t *testing.T) {
+	t.Parallel()
+	for _, off := range []int64{1 << 31, 1 << 32, (1 << 32) + 1, (1 << 63) - 1} {
+		for _, seek := range []bool{false, true} {
+			method := "ReadAt"
+			if seek {
+				method = "SeekRead"
+			}
+			t.Run(method+"/"+strconv.FormatInt(off, 10), func(t *testing.T) {
+				defer func() {
+					if value := recover(); value != nil {
+						t.Fatalf("read beyond EOF panicked: %v", value)
+					}
+				}()
+				f := NewFileHandle(CreateFile("foo"))
+				defer f.Close()
+				if _, err := f.WriteString("abc"); err != nil {
+					t.Fatal(err)
+				}
+				position := int64(1)
+				if seek {
+					position = off
+				}
+				if _, err := f.Seek(position, io.SeekStart); err != nil {
+					t.Fatal(err)
+				}
+				buf := []byte{'x'}
+				var n int
+				var err error
+				if seek {
+					n, err = f.Read(buf)
+				} else {
+					n, err = f.ReadAt(buf, off)
+				}
+				if n != 0 || err != io.ErrUnexpectedEOF {
+					t.Fatalf("got (%d, %v), want (0, %v)", n, err, io.ErrUnexpectedEOF)
+				}
+				if string(buf) != "x" {
+					t.Errorf("read beyond EOF changed the buffer: %q", buf)
+				}
+				if got, err := f.Seek(0, io.SeekCurrent); err != nil || got != position {
+					t.Errorf("position = (%d, %v), want (%d, nil)", got, err, position)
+				}
+			})
+		}
 	}
 }
 
