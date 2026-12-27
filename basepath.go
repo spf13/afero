@@ -61,7 +61,19 @@ func wrapBasePathFile(sourcef File, basePath string) File {
 
 func (f *BasePathFile) Name() string {
 	sourcename := f.File.Name()
-	return strings.TrimPrefix(sourcename, filepath.Clean(f.path))
+	base := filepath.Clean(f.path)
+	if base == "." {
+		// Source names are relative; only strip a leading "./" so that
+		// dotfiles such as ".config" keep their leading dot.
+		return strings.TrimPrefix(sourcename, "."+string(filepath.Separator))
+	}
+	if strings.HasPrefix(sourcename, base) {
+		rest := sourcename[len(base):]
+		if rest == "" || os.IsPathSeparator(base[len(base)-1]) || os.IsPathSeparator(rest[0]) {
+			return rest
+		}
+	}
+	return sourcename
 }
 
 func (f *BasePathFile) ReadDir(n int) ([]fs.DirEntry, error) {

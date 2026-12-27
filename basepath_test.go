@@ -286,6 +286,39 @@ func TestBasePathCreate(t *testing.T) {
 	}
 }
 
+func TestBasePathFileNameDotBase(t *testing.T) {
+	for _, name := range []string{".config", ".hidden/file"} {
+		fs := NewBasePathFs(NewMemMapFs(), ".")
+		if err := fs.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := fs.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Name(); got != name {
+			t.Errorf("MemMapFs Name() = %q, want %q", got, name)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".config", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs := NewBasePathFs(NewOsFs(), ".")
+	f, err := fs.Open(".config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got := f.Name(); got != ".config" {
+		t.Errorf("OsFs Name() = %q, want %q", got, ".config")
+	}
+}
+
 func TestBasePathTempFile(t *testing.T) {
 	baseFs := &MemMapFs{}
 	baseFs.MkdirAll("/base/path/tmp", 0o777)
