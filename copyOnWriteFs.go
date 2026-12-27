@@ -136,7 +136,10 @@ func (u *CopyOnWriteFs) SymlinkIfPossible(oldname, newname string) error {
 
 func (u *CopyOnWriteFs) ReadlinkIfPossible(name string) (string, error) {
 	if rlayer, ok := u.layer.(LinkReader); ok {
-		return rlayer.ReadlinkIfPossible(name)
+		target, err := rlayer.ReadlinkIfPossible(name)
+		if err == nil || !u.isNotExist(err) {
+			return target, err
+		}
 	}
 
 	if rbase, ok := u.base.(LinkReader); ok {
