@@ -308,14 +308,33 @@ func (u *CopyOnWriteFs) Open(name string) (File, error) {
 }
 
 func (u *CopyOnWriteFs) Mkdir(name string, perm os.FileMode) error {
-	dir, err := IsDir(u.base, name)
-	if err != nil {
-		return u.layer.MkdirAll(name, perm)
+	// An entry with that name, file or directory, exists in either layer.
+	for _, fs := range []Fs{u.base, u.layer} {
+		if _, err := fs.Stat(name); err == nil {
+			return ErrFileExists
+		} else if !u.isNotExist(err) {
+			return err
+		}
 	}
-	if dir {
-		return ErrFileExists
+
+	// The parent must exist, in the base or the layer, or Mkdir reports it
+	// missing like os.Mkdir. Create it in the layer when only the base has it.
+	parent := filepath.Dir(name)
+	if parent != "." && parent != name {
+		if _, err := u.layer.Stat(parent); err != nil {
+			if _, baseErr := u.base.Stat(parent); baseErr != nil {
+				if u.isNotExist(baseErr) {
+					return &os.PathError{Op: "mkdir", Path: name, Err: os.ErrNotExist}
+				}
+				return baseErr
+			}
+			if err := u.layer.MkdirAll(parent, perm); err != nil {
+				return err
+			}
+		}
 	}
-	return u.layer.MkdirAll(name, perm)
+
+	return u.layer.Mkdir(name, perm)
 }
 
 func (u *CopyOnWriteFs) Name() string {
