@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/afero/mem"
@@ -168,10 +169,22 @@ func (m *MemMapFs) Mkdir(name string, perm os.FileMode) error {
 	}
 
 	m.mu.Lock()
-	// Dobule check that it doesn't exist.
+	// Double check that it doesn't exist.
 	if _, ok := m.getData()[name]; ok {
 		m.mu.Unlock()
 		return &os.PathError{Op: "mkdir", Path: name, Err: ErrFileExists}
+	}
+	parent := filepath.Dir(name)
+	if parent != name {
+		p, ok := m.getData()[parent]
+		if !ok {
+			m.mu.Unlock()
+			return &os.PathError{Op: "mkdir", Path: name, Err: os.ErrNotExist}
+		}
+		if !mem.GetFileInfo(p).IsDir() {
+			m.mu.Unlock()
+			return &os.PathError{Op: "mkdir", Path: name, Err: syscall.ENOTDIR}
+		}
 	}
 	item := mem.CreateDir(name)
 	mem.SetMode(item, os.ModeDir|perm)
@@ -183,9 +196,25 @@ func (m *MemMapFs) Mkdir(name string, perm os.FileMode) error {
 }
 
 func (m *MemMapFs) MkdirAll(path string, perm os.FileMode) error {
-	err := m.Mkdir(path, perm)
+	name := normalizePath(path)
+
+	m.mu.RLock()
+	_, ok := m.getData()[name]
+	m.mu.RUnlock()
+	if ok {
+		return nil
+	}
+
+	parent := filepath.Dir(name)
+	if parent != name {
+		if err := m.MkdirAll(parent, perm); err != nil {
+			return err
+		}
+	}
+
+	err := m.Mkdir(name, perm)
 	if err != nil {
-		if err.(*os.PathError).Err == ErrFileExists {
+		if pathErr, ok := err.(*os.PathError); ok && pathErr.Err == ErrFileExists {
 			return nil
 		}
 		return err

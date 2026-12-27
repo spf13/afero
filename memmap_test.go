@@ -67,6 +67,10 @@ func TestPathErrors(t *testing.T) {
 
 	// fs.Create doesn't return an error
 
+	// Create parent directories first so Mkdir of the leaf can succeed.
+	if err = fs.MkdirAll(filepath.Dir(path2), perm); err != nil {
+		t.Fatalf("MkdirAll for Mkdir parent: %v", err)
+	}
 	err = fs.Mkdir(path2, perm)
 	if err != nil {
 		t.Error(err)
@@ -628,6 +632,39 @@ func TestMemFsChmod(t *testing.T) {
 	}
 	if info.Mode().String() != "d---------" {
 		t.Error("chmod should not change file type. New mode =", info.Mode())
+	}
+}
+
+func TestMemFsMkdirRequiresParent(t *testing.T) {
+	t.Parallel()
+
+	fs := NewMemMapFs()
+
+	if err := fs.Mkdir("/a/b", 0o755); !os.IsNotExist(err) {
+		t.Fatalf("Mkdir with missing parent: got %v, want not-exist error", err)
+	}
+	if _, err := fs.Stat("/a"); !os.IsNotExist(err) {
+		t.Fatalf("Stat(/a) after failed Mkdir: got %v, want not-exist error", err)
+	}
+
+	if err := fs.Mkdir("/a", 0o755); err != nil {
+		t.Fatalf("Mkdir /a: %v", err)
+	}
+	if err := fs.Mkdir("/a/b", 0o755); err != nil {
+		t.Fatalf("Mkdir /a/b: %v", err)
+	}
+
+	if err := fs.MkdirAll("/x/y/z", 0o755); err != nil {
+		t.Fatalf("MkdirAll /x/y/z: %v", err)
+	}
+	for _, p := range []string{"/x", "/x/y", "/x/y/z"} {
+		info, err := fs.Stat(p)
+		if err != nil {
+			t.Fatalf("Stat %s: %v", p, err)
+		}
+		if !info.IsDir() {
+			t.Fatalf("%s should be a directory", p)
+		}
 	}
 }
 
