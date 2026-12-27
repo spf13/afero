@@ -476,6 +476,11 @@ func TestUnionFileReaddirEmpty(t *testing.T) {
 	ufs := &CopyOnWriteFs{base: base, layer: overlay}
 	mem := NewMemMapFs()
 
+	// Mkdir needs the parent to exist in the union view.
+	if err := base.MkdirAll(os.TempDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	// The OS file will return io.EOF on end of directory.
 	for _, fs := range []Fs{osFs, ufs, mem} {
 		baseDir, err := TempDir(fs, "", "empty-dir")
