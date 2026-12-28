@@ -433,6 +433,9 @@ func TestGetTempDir(t *testing.T) {
 		{testDir + "трям/трям", dir + testDir + "трям/трям" + FilePathSeparator},
 		{testDir + "은행", dir + testDir + "은행" + FilePathSeparator},
 		{testDir + "Банковский кассир", dir + testDir + "Банковский кассир" + FilePathSeparator},
+		{"..", dir},
+		{"../escape", dir + "escape" + FilePathSeparator},
+		{testDir + "../../escape", dir + "escape" + FilePathSeparator},
 	}
 
 	for _, test := range tests {
