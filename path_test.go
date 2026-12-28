@@ -15,10 +15,12 @@
 package afero
 
 import (
+	"errors"
 	"fmt"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -245,6 +247,113 @@ func TestWalkDirError(t *testing.T) {
 	}
 }
 
+type partialReadDirFS struct {
+	Fs
+	readDirFile bool
+	err         error
+}
+
+func (fs partialReadDirFS) Open(name string) (File, error) {
+	f, err := fs.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	dir := partialReaddirFile{File: f, err: fs.err}
+	if fs.readDirFile {
+		return partialReadDirFile{dir}, nil
+	}
+	return dir, nil
+}
+
+type partialReaddirFile struct {
+	File
+	err error
+}
+
+func (f partialReaddirFile) Readdir(n int) ([]os.FileInfo, error) {
+	infos, err := f.File.Readdir(n)
+	if err != nil {
+		return infos, err
+	}
+	slices.Reverse(infos)
+	return infos, f.err
+}
+
+type partialReadDirFile struct {
+	partialReaddirFile
+}
+
+func (f partialReadDirFile) ReadDir(n int) ([]iofs.DirEntry, error) {
+	entries, err := f.File.(iofs.ReadDirFile).ReadDir(n)
+	if err != nil {
+		return entries, err
+	}
+	slices.Reverse(entries)
+	return entries, f.err
+}
+
+func TestWalkDirPartialRead(t *testing.T) {
+	readErr := errors.New("directory read failed")
+	for _, tc := range []struct {
+		name        string
+		readDirFile bool
+	}{
+		{"ReadDir", true},
+		{"Readdir", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := NewMemMapFs()
+			const root = "root"
+			a := filepath.Join(root, "a")
+			b := filepath.Join(root, "b")
+			for _, name := range []string{a, b} {
+				if err := WriteFile(base, name, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fsys := partialReadDirFS{Fs: base, readDirFile: tc.readDirFile, err: readErr}
+
+			var visited []string
+			var errorsSeen []string
+			err := WalkDir(fsys, root, func(path string, _ iofs.DirEntry, err error) error {
+				if err != nil {
+					if !errors.Is(err, readErr) {
+						return err
+					}
+					errorsSeen = append(errorsSeen, path)
+					return nil
+				}
+				visited = append(visited, path)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{root}; !slices.Equal(errorsSeen, want) {
+				t.Errorf("reported directory errors at %v, want %v", errorsSeen, want)
+			}
+			if want := []string{root, a, b}; !slices.Equal(visited, want) {
+				t.Errorf("visited %v, want %v", visited, want)
+			}
+
+			visited = nil
+			err = WalkDir(fsys, root, func(path string, _ iofs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				visited = append(visited, path)
+				return nil
+			})
+			if !errors.Is(err, readErr) {
+				t.Errorf("WalkDir error = %v, want %v", err, readErr)
+			}
+			if want := []string{root}; !slices.Equal(visited, want) {
+				t.Errorf("visited %v after propagating error, want %v", visited, want)
+			}
+		})
+	}
+}
+
 func TestWalkRootDot(t *testing.T) {
 	defer removeAllTestFiles(t)
 
@@ -266,5 +375,97 @@ func TestWalkRootDot(t *testing.T) {
 	}
 	if len(visited) == 0 {
 		t.Fatal("Walk visited no paths")
+	}
+}
+
+type partialReaddirnamesFile struct {
+	partialReaddirFile
+}
+
+func (f partialReaddirnamesFile) Readdirnames(n int) ([]string, error) {
+	names, err := f.File.Readdirnames(n)
+	if err != nil {
+		return names, err
+	}
+	return names, f.err
+}
+
+type partialReaddirnamesFS struct {
+	Fs
+	err error
+}
+
+func (fs partialReaddirnamesFS) Open(name string) (File, error) {
+	f, err := fs.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return partialReaddirnamesFile{partialReaddirFile{File: f, err: fs.err}}, nil
+}
+
+func TestWalkPartialRead(t *testing.T) {
+	readErr := errors.New("directory read failed")
+	base := NewMemMapFs()
+	const root = "root"
+	a := filepath.Join(root, "a")
+	b := filepath.Join(root, "b")
+	for _, name := range []string{b, a} {
+		if err := WriteFile(base, name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fsys := partialReaddirnamesFS{Fs: base, err: readErr}
+
+	var visited []string
+	var errorsSeen []string
+	err := Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			if !errors.Is(err, readErr) {
+				return err
+			}
+			errorsSeen = append(errorsSeen, path)
+			return nil
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{root}; !slices.Equal(errorsSeen, want) {
+		t.Errorf("reported directory errors at %v, want %v", errorsSeen, want)
+	}
+	if want := []string{root, a, b}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v, want %v", visited, want)
+	}
+
+	visited = nil
+	err = Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if !errors.Is(err, readErr) {
+		t.Errorf("Walk error = %v, want %v", err, readErr)
+	}
+	if want := []string{root}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v after propagating error, want %v", visited, want)
+	}
+
+	visited = nil
+	err = Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return filepath.SkipDir
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if !errors.Is(err, filepath.SkipDir) {
+		t.Errorf("Walk error = %v after SkipDir, want SkipDir", err)
+	}
+	if want := []string{root}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v after SkipDir, want %v", visited, want)
 	}
 }

@@ -25,7 +25,7 @@ import (
 )
 
 // readDirNames reads the directory named by dirname and returns
-// a sorted list of directory entries.
+// the available directory entries in sorted order, even if reading fails.
 // adapted from https://golang.org/src/path/filepath/path.go
 func readDirNames(fs Fs, dirname string) ([]string, error) {
 	f, err := fs.Open(dirname)
@@ -34,11 +34,8 @@ func readDirNames(fs Fs, dirname string) ([]string, error) {
 	}
 	names, err := f.Readdirnames(-1)
 	f.Close()
-	if err != nil {
-		return nil, err
-	}
 	sort.Strings(names)
-	return names, nil
+	return names, err
 }
 
 // walk recursively descends path, calling walkFn
@@ -58,7 +55,11 @@ func walk(fs Fs, path string, info os.FileInfo, walkFn filepath.WalkFunc) error 
 
 	names, err := readDirNames(fs, path)
 	if err != nil {
-		return walkFn(path, info, err)
+		// Report the read error, but keep any entries that were read.
+		err = walkFn(path, info, err)
+		if err != nil {
+			return err
+		}
 	}
 
 	for _, name := range names {
@@ -112,7 +113,7 @@ func Walk(fs Fs, root string, walkFn filepath.WalkFunc) error {
 }
 
 // readDirEntries reads the directory named by dirname and returns
-// a sorted list of directory entries.
+// the available directory entries in sorted order, even if reading fails.
 func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 	f, err := fs.Open(dirname)
 	if err != nil {
@@ -124,16 +125,10 @@ func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 
 	if rdf, ok := f.(iofs.ReadDirFile); ok {
 		entries, err = rdf.ReadDir(-1)
-		if err != nil {
-			return nil, err
-		}
 	} else {
 		var infos []os.FileInfo
 
 		infos, err = f.Readdir(-1)
-		if err != nil {
-			return nil, err
-		}
 
 		entries = make([]iofs.DirEntry, len(infos))
 
@@ -144,7 +139,7 @@ func readDirEntries(fs Fs, dirname string) ([]iofs.DirEntry, error) {
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 
-	return entries, nil
+	return entries, err
 }
 
 // walkDir recursively descends path, calling walkDirFn.
