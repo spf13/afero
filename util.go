@@ -110,6 +110,7 @@ func (a Afero) GetTempDir(subPath string) string {
 
 // GetTempDir returns the default temp directory with trailing slash
 // if subPath is not empty then it will be created recursively with mode 777 rwx rwx rwx
+// Any parent-directory components in subPath are clamped to the temp directory.
 func GetTempDir(fs Fs, subPath string) string {
 	addSlash := func(p string) string {
 		if FilePathSeparator != p[len(p)-1:] {
@@ -117,16 +118,33 @@ func GetTempDir(fs Fs, subPath string) string {
 		}
 		return p
 	}
-	dir := addSlash(os.TempDir())
+	baseDir := addSlash(os.TempDir())
+	dir := baseDir
 
 	if subPath != "" {
 		// preserve windows backslash :-(
 		if FilePathSeparator == "\\" {
 			subPath = strings.ReplaceAll(subPath, "\\", "____")
 		}
-		dir = dir + UnicodeSanitize(subPath)
+		subPath = UnicodeSanitize(subPath)
 		if FilePathSeparator == "\\" {
-			dir = strings.ReplaceAll(dir, "____", "\\")
+			subPath = strings.ReplaceAll(subPath, "____", "\\")
+		}
+		dir = baseDir + subPath
+
+		cleanBase := filepath.Clean(baseDir)
+		cleanDir := filepath.Clean(dir)
+		if cleanDir == cleanBase {
+			dir = baseDir
+		}
+		if rel, err := filepath.Rel(cleanBase, cleanDir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+FilePathSeparator) || filepath.IsAbs(rel) {
+			rel := strings.TrimLeft(subPath, `/\`)
+			rel = strings.TrimLeft(filepath.Clean(FilePathSeparator+rel), `/\`)
+			if rel == "" || rel == "." {
+				dir = baseDir
+			} else {
+				dir = baseDir + rel
+			}
 		}
 
 		if exists, _ := Exists(fs, dir); exists {
