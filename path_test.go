@@ -377,3 +377,95 @@ func TestWalkRootDot(t *testing.T) {
 		t.Fatal("Walk visited no paths")
 	}
 }
+
+type partialReaddirnamesFile struct {
+	partialReaddirFile
+}
+
+func (f partialReaddirnamesFile) Readdirnames(n int) ([]string, error) {
+	names, err := f.File.Readdirnames(n)
+	if err != nil {
+		return names, err
+	}
+	return names, f.err
+}
+
+type partialReaddirnamesFS struct {
+	Fs
+	err error
+}
+
+func (fs partialReaddirnamesFS) Open(name string) (File, error) {
+	f, err := fs.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return partialReaddirnamesFile{partialReaddirFile{File: f, err: fs.err}}, nil
+}
+
+func TestWalkPartialRead(t *testing.T) {
+	readErr := errors.New("directory read failed")
+	base := NewMemMapFs()
+	const root = "root"
+	a := filepath.Join(root, "a")
+	b := filepath.Join(root, "b")
+	for _, name := range []string{b, a} {
+		if err := WriteFile(base, name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fsys := partialReaddirnamesFS{Fs: base, err: readErr}
+
+	var visited []string
+	var errorsSeen []string
+	err := Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			if !errors.Is(err, readErr) {
+				return err
+			}
+			errorsSeen = append(errorsSeen, path)
+			return nil
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{root}; !slices.Equal(errorsSeen, want) {
+		t.Errorf("reported directory errors at %v, want %v", errorsSeen, want)
+	}
+	if want := []string{root, a, b}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v, want %v", visited, want)
+	}
+
+	visited = nil
+	err = Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if !errors.Is(err, readErr) {
+		t.Errorf("Walk error = %v, want %v", err, readErr)
+	}
+	if want := []string{root}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v after propagating error, want %v", visited, want)
+	}
+
+	visited = nil
+	err = Walk(fsys, root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return filepath.SkipDir
+		}
+		visited = append(visited, path)
+		return nil
+	})
+	if !errors.Is(err, filepath.SkipDir) {
+		t.Errorf("Walk error = %v after SkipDir, want SkipDir", err)
+	}
+	if want := []string{root}; !slices.Equal(visited, want) {
+		t.Errorf("visited %v after SkipDir, want %v", visited, want)
+	}
+}
