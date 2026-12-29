@@ -235,6 +235,9 @@ func (f *File) ReadAt(b []byte, off int64) (n int, err error) {
 	if f.closed {
 		return 0, ErrFileClosed
 	}
+	if off < 0 {
+		return 0, ErrOutOfRange
+	}
 	if len(b) > 0 && int(off) == len(f.fileData.data) {
 		return 0, io.EOF
 	}
@@ -313,6 +316,9 @@ func (f *File) WriteAt(b []byte, off int64) (n int, err error) {
 			Path: f.fileData.name,
 			Err:  errors.New("file handle is read only"),
 		}
+	}
+	if off < 0 {
+		return 0, ErrOutOfRange
 	}
 	n = len(b)
 	if n == 0 {

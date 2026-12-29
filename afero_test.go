@@ -757,3 +757,20 @@ func checkSize(t *testing.T, f File, size int64) {
 		t.Errorf("Stat %q: size %d want %d", f.Name(), dir.Size(), size)
 	}
 }
+
+func TestNegativeOffset(t *testing.T) {
+	defer removeAllTestFiles(t)
+	for _, fs := range Fss {
+		f := tmpFile(fs)
+		if _, err := f.WriteString("hello"); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := f.ReadAt(make([]byte, 2), -1); n != 0 || err == nil {
+			t.Errorf("%s: ReadAt(-1) = %d, %v, want an error", fs.Name(), n, err)
+		}
+		if n, err := f.WriteAt([]byte("x"), -1); n != 0 || err == nil {
+			t.Errorf("%s: WriteAt(-1) = %d, %v, want an error", fs.Name(), n, err)
+		}
+		f.Close()
+	}
+}
