@@ -359,7 +359,7 @@ type FileInfo struct {
 // Implements os.FileInfo
 func (s *FileInfo) Name() string {
 	s.Lock()
-	_, name := filepath.Split(s.name)
+	name := filepath.Base(s.name)
 	s.Unlock()
 	return name
 }
