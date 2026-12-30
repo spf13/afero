@@ -17,39 +17,33 @@ import (
 	"errors"
 )
 
-// Symlinker is an optional interface in Afero. It is only implemented by the
-// filesystems saying so.
-// It indicates support for 3 symlink related interfaces that implement the
-// behaviors of the os methods:
-//   - Lstat
-//   - Symlink, and
-//   - Readlink
+// Symlinker groups the optional interfaces for inspecting, creating, and
+// reading symbolic links.
 type Symlinker interface {
 	Lstater
 	Linker
 	LinkReader
 }
 
-// Linker is an optional interface in Afero. It is only implemented by the
-// filesystems saying so.
-// It will call Symlink if the filesystem itself is, or it delegates to, the os filesystem,
-// or the filesystem otherwise supports Symlink's.
+// Linker is an optional interface for creating symbolic links.
+// If the filesystem cannot create symbolic links, SymlinkIfPossible may return
+// an error wrapping [ErrNoSymlink]. Unlike [Lstater.LstatIfPossible], it has no
+// fallback operation.
 type Linker interface {
 	SymlinkIfPossible(oldname, newname string) error
 }
 
-// ErrNoSymlink is the error that will be wrapped in an os.LinkError if a file system
-// does not support Symlink's either directly or through its delegated filesystem.
-// As expressed by support for the Linker interface.
+// ErrNoSymlink indicates that creating symbolic links is unsupported.
+// Use [errors.Is] to check for it, since it may be wrapped in an os.LinkError.
 var ErrNoSymlink = errors.New("symlink not supported")
 
-// LinkReader is an optional interface in Afero. It is only implemented by the
-// filesystems saying so.
+// LinkReader is an optional interface for reading symbolic link targets.
+// If the filesystem cannot read symbolic links, ReadlinkIfPossible may return
+// an error wrapping [ErrNoReadlink]. It has no fallback operation.
 type LinkReader interface {
 	ReadlinkIfPossible(name string) (string, error)
 }
 
-// ErrNoReadlink is the error that will be wrapped in an os.Path if a file system
-// does not support the readlink operation either directly or through its delegated filesystem.
-// As expressed by support for the LinkReader interface.
+// ErrNoReadlink indicates that reading symbolic link targets is unsupported.
+// Use [errors.Is] to check for it, since it may be wrapped in an os.PathError.
 var ErrNoReadlink = errors.New("readlink not supported")
