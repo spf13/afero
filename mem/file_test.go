@@ -3,9 +3,33 @@ package mem
 import (
 	"bytes"
 	"io"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestFileInfoName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		data *FileData
+		want string
+	}{
+		{"root", CreateDir(FilePathSeparator), FilePathSeparator},
+		{"file", CreateFile("file.txt"), "file.txt"},
+		{"nested file", CreateFile(filepath.Join("dir", "file.txt")), "file.txt"},
+		{"nested directory", CreateDir(filepath.Join("dir", "child")), "child"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := GetFileInfo(tc.data).Name(); got != tc.want {
+				t.Errorf("FileInfo.Name() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestFileDataNameRace(t *testing.T) {
 	t.Parallel()

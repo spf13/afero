@@ -437,6 +437,46 @@ func TestMemFsRootDirMode(t *testing.T) {
 	}
 }
 
+// See https://github.com/spf13/afero/issues/222.
+func TestMemMapFsRootName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"separator", FilePathSeparator},
+		{"dot", "."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fs := NewMemMapFs()
+			info, err := fs.Stat(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Name(); got != FilePathSeparator {
+				t.Errorf("Stat(%q).Name() = %q, want %q", tc.path, got, FilePathSeparator)
+			}
+
+			file, err := fs.Open(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+
+			info, err = file.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Name(); got != FilePathSeparator {
+				t.Errorf("Open(%q).Stat().Name() = %q, want %q", tc.path, got, FilePathSeparator)
+			}
+		})
+	}
+}
+
 // MkdirAll creates intermediate directories with correct mode
 func TestMemFsMkdirAllMode(t *testing.T) {
 	t.Parallel()
