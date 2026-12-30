@@ -514,6 +514,32 @@ func TestGcsOpenFile(t *testing.T) {
 	}
 }
 
+func TestGcsOpenFileTruncCreateMissing(t *testing.T) {
+	createFiles(t)
+	defer removeFiles(t)
+
+	name := filepath.Join(bucketName, "truncatedByOpenFile")
+	defer func() { _ = gcsAfs.Remove(name) }()
+
+	if err := gcsAfs.WriteFile(name, []byte("Hello"), 0o600); err != nil {
+		t.Fatalf("%v: WriteFile on a missing object: got %v, expected no error", name, err)
+	}
+
+	got, err := gcsAfs.ReadFile(name)
+	if err != nil {
+		t.Fatalf("%v: read back: %v", name, err)
+	}
+	if string(got) != "Hello" {
+		t.Errorf("%v: read back %q, expected %q", name, got, "Hello")
+	}
+
+	// O_TRUNC without O_CREATE must still fail when the object is missing.
+	missing := filepath.Join(bucketName, "nonExisting")
+	if _, err = gcsAfs.OpenFile(missing, os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
+		t.Errorf("%v: OpenFile with O_TRUNC on a missing object: got nil error, expected an error", missing)
+	}
+}
+
 func TestGcsFsStat(t *testing.T) {
 	createFiles(t)
 	defer removeFiles(t)

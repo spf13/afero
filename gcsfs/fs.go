@@ -275,7 +275,13 @@ func (fs *Fs) OpenFile(name string, flag int, fileMode os.FileMode) (*GcsFile, e
 	if flag&os.O_TRUNC != 0 {
 		err = file.resource.obj.Delete(fs.ctx)
 		if err != nil {
-			return nil, err
+			// O_TRUNC on a missing object is only valid when O_CREATE is also
+			// set; in that case there is nothing to truncate and Create below
+			// creates the object.
+			missing := errors.Is(err, ErrObjectDoesNotExist) || errors.Is(err, os.ErrNotExist)
+			if flag&os.O_CREATE == 0 || !missing {
+				return nil, err
+			}
 		}
 		return fs.Create(name)
 	}
