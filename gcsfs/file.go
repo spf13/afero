@@ -264,7 +264,7 @@ func (o *GcsFile) Readdir(count int) ([]os.FileInfo, error) {
 		sort.Sort(ByName(fi))
 	}
 
-	if count > 0 {
+	if count > 0 && len(fi) > count {
 		fi = fi[:count]
 	}
 
