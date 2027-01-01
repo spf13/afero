@@ -680,6 +680,66 @@ func TestGcsReaddirnames(t *testing.T) {
 	}
 }
 
+func TestGcsReaddirShortListings(t *testing.T) {
+	createFiles(t)
+	defer removeFiles(t)
+
+	emptyDir := filepath.Join(bucketName, "emptyDir")
+	if err := gcsAfs.Mkdir(emptyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer gcsAfs.Remove(emptyDir)
+
+	tests := []struct {
+		name    string
+		dir     string
+		count   int
+		want    []string
+		wantEOF bool
+	}{
+		{name: "exact count", dir: "sub", count: 1, want: []string{"testDir2"}},
+		{name: "short listing", dir: "sub", count: 2, want: []string{"testDir2"}},
+		{name: "large count", dir: "sub", count: 100, want: []string{"testDir2"}},
+		{name: "read all", dir: "sub", count: 0, want: []string{"testDir2"}},
+		{name: "negative read all", dir: "sub", count: -1, want: []string{"testDir2"}},
+		{name: "empty short listing", dir: "emptyDir", count: 1, wantEOF: true},
+		{name: "empty large count", dir: "emptyDir", count: 100, wantEOF: true},
+	}
+
+	for _, tt := range tests {
+		for _, method := range []string{"Readdir", "Readdirnames"} {
+			t.Run(fmt.Sprintf("%s/%s", method, tt.name), func(t *testing.T) {
+				dir, err := gcsAfs.Open(filepath.Join(bucketName, tt.dir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer dir.Close()
+
+				var got []string
+				if method == "Readdir" {
+					var infos []os.FileInfo
+					infos, err = dir.Readdir(tt.count)
+					for _, info := range infos {
+						got = append(got, info.Name())
+					}
+				} else {
+					got, err = dir.Readdirnames(tt.count)
+				}
+				if tt.wantEOF {
+					if !errors.Is(err, io.EOF) {
+						t.Fatalf("error = %v, want io.EOF", err)
+					}
+				} else if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+					t.Errorf("entries = %v, want %v", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestGcsGlob(t *testing.T) {
 	createFiles(t)
 	defer removeFiles(t)
